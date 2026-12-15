@@ -166,8 +166,8 @@ export async function renderSyncEditor(main, { songId }) {
         </div>
         <div id="linesList" style="margin-top:10px; max-height:72vh; overflow:auto;"></div>
         <div class="row" style="margin-top:10px;">
-          <button class="btn" id="btnAddLine" type="button">+ เพิ่มบรรทัด/ท่อนว่างท้ายสุด</button>
-          <span class="small">การเพิ่มท่อนจะเพิ่มข้อความว่างใน lyrics และเพิ่มช่องเวลาให้เท่ากัน</span>
+          <button class="btn" id="btnAddLine" type="button">+ เพิ่มท่อนท้ายสุด</button>
+          <span class="small">แต่ละท่อนแก้เนื้อเพลงได้ • ↑↓ เลื่อนลำดับ • ลบ/เพิ่มหลังท่อนได้ • เวลาซิงค์จะย้ายตามท่อนเสมอ</span>
         </div>
       </div>
     </div>
@@ -199,6 +199,54 @@ export async function renderSyncEditor(main, { songId }) {
     return lines[0] || (String(block).trim() === '[ดนตรี]' ? '[ดนตรี]' : '(ว่าง)');
   }
 
+  function serializeBlocks() {
+    song.lyrics = blocks.join('\n\n');
+    return song.lyrics;
+  }
+
+  function reorderBlock(i, dir) {
+    const j = i + dir;
+    if (j < 0 || j >= blocks.length) return;
+    [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
+    [sync.timestamps[i], sync.timestamps[j]] = [sync.timestamps[j], sync.timestamps[i]];
+    [sync.singers[i], sync.singers[j]] = [sync.singers[j], sync.singers[i]];
+    [sync.overlapEnds[i], sync.overlapEnds[j]] = [sync.overlapEnds[j], sync.overlapEnds[i]];
+    currentIndex = j;
+    serializeBlocks();
+    markDirtyAndSchedule();
+    renderLines();
+    scrollCurrentIntoView();
+  }
+
+  function deleteBlock(i) {
+    if (blocks.length <= 1) { status('ต้องมีอย่างน้อย 1 ท่อน', 'err'); return; }
+    if (!confirm(`ลบท่อนที่ ${i + 1} (${lineLabel(i)})? เวลาซิงค์ของท่อนนี้จะถูกลบด้วย`)) return;
+    blocks.splice(i, 1);
+    sync.timestamps.splice(i, 1);
+    sync.singers.splice(i, 1);
+    sync.overlapEnds.splice(i, 1);
+    serializeBlocks();
+    if (currentIndex >= i) currentIndex = Math.max(0, currentIndex - 1);
+    currentIndex = Math.min(currentIndex, blocks.length - 1);
+    markDirtyAndSchedule();
+    renderLines();
+  }
+
+  function insertBlock(afterIndex, text) {
+    const idx = Math.max(0, Math.min(blocks.length, afterIndex + 1));
+    blocks.splice(idx, 0, text || '');
+    sync.timestamps.splice(idx, 0, null);
+    sync.singers.splice(idx, 0, '');
+    sync.overlapEnds.splice(idx, 0, null);
+    serializeBlocks();
+    currentIndex = idx;
+    markDirtyAndSchedule();
+    renderLines();
+    scrollCurrentIntoView();
+    const ta = main.querySelector(`[data-lyrics="${idx}"]`);
+    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  }
+
   function renderLines() {
     const singerNames = selectedSingerNames();
     const list = main.querySelector('#linesList');
@@ -212,9 +260,18 @@ export async function renderSyncEditor(main, { songId }) {
       <div class="sync-line ${isCurrent ? 'active' : ''}" data-i="${i}" style="padding:10px;border:1px solid ${isCurrent?'rgba(10,132,255,.7)':'var(--line)'};border-radius:10px;margin-bottom:8px;background:${isCurrent?'rgba(10,132,255,.08)':'rgba(255,255,255,.02)'};">
         <div class="row spread" style="align-items:flex-start;">
           <div style="flex:1;min-width:0;">
-            <div class="small" style="color:${isCurrent?'#9fd0ff':'var(--muted)'};">#${i+1}</div>
-            <div style="white-space:pre-wrap;line-height:1.45;">${escapeHtml(lineLabel(i))}</div>
-            ${String(block).trim() === '[ดนตรี]' ? '' : `<details style="margin-top:6px;"><summary class="small">ดูทั้งท่อน</summary><div class="small" style="white-space:pre-wrap;margin-top:6px;">${escapeHtml(block)}</div></details>`}
+            <div class="row spread" style="margin-bottom:4px;">
+              <div class="small" style="color:${isCurrent?'#9fd0ff':'var(--muted)'};">#${i+1}</div>
+              <div class="row" style="gap:4px;">
+                <button class="btn" type="button" data-move="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''} title="เลื่อนท่อนขึ้น">↑</button>
+                <button class="btn" type="button" data-move="${i}" data-dir="1" ${i === blocks.length - 1 ? 'disabled' : ''} title="เลื่อนท่อนลง">↓</button>
+                <button class="btn" type="button" data-add-after="${i}" title="เพิ่มท่อนใหม่หลังท่อนนี้">+ หลัง</button>
+                <button class="btn danger" type="button" data-del-block="${i}" title="ลบท่อนนี้">ลบ</button>
+              </div>
+            </div>
+            <label class="small" style="margin:0 0 4px;">เนื้อเพลงท่อนนี้ (แก้ไขได้)</label>
+            <textarea data-lyrics="${i}" rows="3" style="width:100%;resize:vertical;">${escapeHtml(block)}</textarea>
+            <div class="small" data-preview="${i}" style="margin-top:4px;color:var(--muted);">บรรทัดแรก: ${escapeHtml(lineLabel(i))}</div>
           </div>
           <div style="width:290px;max-width:100%;">
             <label class="small" style="margin:0 0 4px;">เวลาเริ่ม (วินาที)</label>
@@ -238,7 +295,7 @@ export async function renderSyncEditor(main, { songId }) {
 
     list.querySelectorAll('[data-i]').forEach(el => {
       el.addEventListener('click', (e) => {
-        if (e.target.closest('input,select,button,details,summary,a')) return;
+        if (e.target.closest('input,textarea,select,button,details,summary,a')) return;
         currentIndex = Number(el.getAttribute('data-i'));
         renderLines();
         scrollCurrentIntoView();
@@ -262,6 +319,23 @@ export async function renderSyncEditor(main, { songId }) {
       sync.overlapEnds[i] = v === '' ? null : clampTime(v);
       markDirtyAndSchedule();
       renderLines();
+    });
+    list.querySelectorAll('[data-lyrics]').forEach(ta => {
+      ta.oninput = () => {
+        const i = Number(ta.dataset.lyrics);
+        blocks[i] = ta.value;
+        serializeBlocks();
+        markDirtyAndSchedule();
+        const pv = list.querySelector(`[data-preview="${i}"]`);
+        if (pv) pv.textContent = 'บรรทัดแรก: ' + lineLabel(i);
+      };
+    });
+    list.querySelectorAll('[data-move]').forEach(btn => btn.onclick = () => reorderBlock(Number(btn.dataset.move), Number(btn.dataset.dir)));
+    list.querySelectorAll('[data-del-block]').forEach(btn => btn.onclick = () => deleteBlock(Number(btn.dataset.delBlock)));
+    list.querySelectorAll('[data-add-after]').forEach(btn => btn.onclick = () => {
+      const text = prompt('ข้อความท่อนใหม่ (เว้นว่างได้):', '');
+      if (text === null) return;
+      insertBlock(Number(btn.dataset.addAfter), text.replace(/\r\n/g,'\n').replace(/\r/g,'\n'));
     });
   }
 
@@ -335,9 +409,14 @@ export async function renderSyncEditor(main, { songId }) {
       ${idx >= 0 ? `<span class="small">เริ่ม ${fmtTime(sync.timestamps[idx])}</span>` : ''}
     `;
     if (idx >= 0 && idx !== currentIndex && playing) {
-      currentIndex = idx;
-      renderLines();
-      scrollCurrentIntoView();
+      const ae = document.activeElement;
+      const typing = ae && main.contains(ae) &&
+        (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable);
+      if (!typing) {
+        currentIndex = idx;
+        renderLines();
+        scrollCurrentIntoView();
+      }
     }
   }
 
@@ -498,13 +577,7 @@ export async function renderSyncEditor(main, { songId }) {
   main.querySelector('#btnAddLine').onclick = () => {
     const newBlock = prompt('ใส่ข้อความท่อนใหม่ (ใส่ \\n สำหรับหลายบรรทัดในท่อน):', '');
     if (newBlock === null) return;
-    const block = newBlock.replace(/\\n/g, '\n');
-    const newLyrics = (song.lyrics || '').replace(/\s*$/, '') + (song.lyrics ? '\n\n' : '') + block;
-    song.lyrics = newLyrics;
-    blocks = parseLyrics(song.lyrics);
-    sync = normalizeSyncArrays(blocks.length, sync.timestamps, sync.singers, sync.overlapEnds);
-    markDirtyAndSchedule();
-    renderLines();
+    insertBlock(blocks.length - 1, newBlock.replace(/\\n/g, '\n'));
   };
   main.querySelector('#btnCalibrate').onclick = () => startCalibration(setOffsetMs);
 
