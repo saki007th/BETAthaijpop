@@ -24,29 +24,29 @@ function parseHash() {
 }
 
 function navLink(hash, label, active) {
-  return <a href="" class=""></a>;
+  return `<a href="${hash}" class="${active ? 'active' : ''}">${label}</a>`;
 }
 
 function shell(contentHtml, activeName) {
   const email = currentUser?.email || '';
-  appEl.innerHTML = 
+  appEl.innerHTML = `
   <div class="app">
     <aside class="sidebar">
       <div class="brand">Ultimate JP Mix <small>แผงจัดการแอดมิน</small></div>
       <nav class="nav">
-        
-        
-        
-        
+        ${navLink('#/songs', 'จัดการเพลง', activeName.startsWith('song') || activeName === 'songs' || activeName === 'sync')}
+        ${navLink('#/singer-colors', 'สีนักร้อง', activeName === 'singer-colors')}
+        ${navLink('#/discord', 'ตั้งค่า Discord', activeName === 'discord')}
+        ${navLink('#/backup', 'สำรอง/กู้คืน', activeName === 'backup')}
       </nav>
       <div class="side-meta">
-        <div class="user">เข้าสู่ระบบเป็น<br><b></b></div>
+        <div class="user">เข้าสู่ระบบเป็น<br><b>${escapeHtml(email)}</b></div>
         <button class="btn ghost" id="btnLogout" style="padding:8px 0;color:#ff9f99;">ออกจากระบบ</button>
         <div style="margin-top:8px;"><a href="../index.html" class="small">← กลับหน้าเว็บหลัก</a></div>
       </div>
     </aside>
-    <main class="main" id="mainView"></main>
-  </div>;
+    <main class="main" id="mainView">${contentHtml}</main>
+  </div>`;
   document.getElementById('btnLogout').onclick = async () => { await signOut(auth); location.hash = '#/songs'; location.reload(); };
 }
 
@@ -60,7 +60,7 @@ async function render() {
       return;
     }
   }
-  shell(<div class="card">กำลังโหลด...</div>, route.name);
+  shell(`<div class="card">กำลังโหลด...</div>`, route.name);
   const main = document.getElementById('mainView');
   main.__syncSongId = route.params?.id;
   try {
@@ -74,7 +74,7 @@ async function render() {
     navigate('#/songs');
   } catch (e) {
     console.error(e);
-    main.innerHTML = <div class="card"><h2>เกิดข้อผิดพลาด</h2><div class="status err"></div><div class="small" style="margin-top:8px;">เปิด Console (F12) เพื่อดูรายละเอียด</div></div>;
+    main.innerHTML = `<div class="card"><h2>เกิดข้อผิดพลาด</h2><div class="status err">${escapeHtml(e?.message || e)}</div><div class="small" style="margin-top:8px;">เปิด Console (F12) เพื่อดูรายละเอียด</div></div>`;
   }
 }
 
@@ -91,10 +91,10 @@ export function navigate(hash) {
 function showBootError(err) {
   console.error('Admin boot failed:', err);
   const msg = (err && (err.message || String(err))) || 'Unknown error';
-  appEl.innerHTML = 
+  appEl.innerHTML = `
     <div class="login-wrap card">
       <h2>โหลดแผงผู้ดูแลไม่สำเร็จ</h2>
-      <div class="status err"></div>
+      <div class="status err">${escapeHtml(msg)}</div>
       <div class="small" style="margin-top:10px;">
         ตรวจสอบว่าเปิดผ่านเว็บเซิร์ฟเวอร์ (ไม่ใช่ file://), ไฟล์ในโฟลเดอร์ <code>shared/</code> และ <code>admin/</code> อยู่ครบ, และอินเทอร์เน็ตเข้าถึง Firebase CDN ได้
       </div>
@@ -102,7 +102,7 @@ function showBootError(err) {
         <button class="btn primary" onclick="location.reload()">ลองใหม่</button>
         <a class="btn" href="../index.html">กลับหน้าเว็บหลัก</a>
       </div>
-    </div>;
+    </div>`;
 }
 
 async function boot() {
@@ -119,17 +119,17 @@ async function boot() {
       return;
     }
 
-    appEl.innerHTML = 
+    appEl.innerHTML = `
       <div class="login-wrap card">
         <h2>แผงจัดการแอดมิน</h2>
         <p class="muted">ต้องเข้าสู่ระบบด้วยบัญชี Google ที่เป็นแอดมินเท่านั้น (การตรวจสิทธิ์จริงอยู่ที่ Firestore Rules)</p>
-        
+        ${session.reason === 'not-admin' ? '<div class="status err">บัญชีนี้ไม่มีสิทธิ์แอดมิน ระบบได้ออกจากระบบให้แล้ว</div>' : ''}
         <div class="row" style="margin-top:16px;">
           <button class="btn primary" id="btnLogin">เข้าสู่ระบบด้วย Google</button>
           <a class="btn" href="../index.html">กลับหน้าเว็บหลัก</a>
         </div>
         <div id="loginStatus" class="status"></div>
-      </div>;
+      </div>`;
     document.getElementById('btnLogin').onclick = async () => {
       const st = document.getElementById('loginStatus');
       st.textContent = 'กำลังเข้าสู่ระบบ...';

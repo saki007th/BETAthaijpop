@@ -2,7 +2,7 @@ import { getDiscordSettings, saveDiscordSettings } from "../services/settings.js
 import { escapeHtml } from "../services/common.js";
 
 export async function renderDiscord(main) {
-  main.innerHTML = 
+  main.innerHTML = `
     <div class="topbar">
       <div><h1>ตั้งค่า Discord</h1><div class="muted">ตั้งค่า Discord Rich Presence (settings/discord)</div></div>
     </div>
@@ -16,7 +16,7 @@ export async function renderDiscord(main) {
         <span id="status" class="status"></span>
       </div>
       <div class="small" style="margin-top:10px;">หมายเหตุ: ส่วนนี้เป็นการตั้งค่าฝั่งแอดมินเท่านั้น ฟีเจอร์ presence ฝั่งผู้ฟังยังทำงานจากโค้ดเดิม</div>
-    </div>;
+    </div>`;
 
   const status = main.querySelector('#status');
   try {
@@ -24,19 +24,24 @@ export async function renderDiscord(main) {
     main.querySelector('#clientId').value = s.clientId || '';
     main.querySelector('#downloadUrl').value = s.downloadUrl || 'https://github.com/saki007ster/jp-mix';
   } catch (e) {
-    status.className='status err'; status.textContent = 'โหลดค่าไม่สำเร็จ: ' + (e?.message||e);
+    status.className = 'status err';
+    status.textContent = 'โหลดค่าไม่สำเร็จ: ' + (e?.message || e);
   }
 
   main.querySelector('#btnSave').onclick = async () => {
-    status.className='status'; status.textContent='กำลังบันทึก...';
+    status.className = 'status';
+    status.textContent = 'กำลังบันทึก...';
     try {
       await saveDiscordSettings({
         clientId: main.querySelector('#clientId').value,
         downloadUrl: main.querySelector('#downloadUrl').value
       });
-      status.className='status ok'; status.textContent='บันทึกแล้ว';
+      status.className = 'status ok';
+      status.textContent = 'บันทึกแล้ว';
     } catch (e) {
-      console.error(e); status.className='status err'; status.textContent='บันทึกไม่สำเร็จ: ' + (e?.message||e);
+      console.error(e);
+      status.className = 'status err';
+      status.textContent = 'บันทึกไม่สำเร็จ: ' + (e?.message || e);
     }
   };
 }
