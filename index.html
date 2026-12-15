@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="app-build" content="20261215-1">
+    <title>Ultimate JP Mix</title>
+    <link rel="icon" type="image/png" href="electron/icon.png">
+    <link rel="apple-touch-icon" href="electron/icon.png">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Ultimate JP Mix">
+    <meta property="og:title" content="Ultimate JP Mix">
+    <meta property="og:description" content="คลังเพลงญี่ปุ่น พร้อมเนื้อเพลงซิงค์และโรมาจิ — Ultimate JP Mix">
+    <meta property="og:image" content="https://images.unsplash.com/photo-1470225620780-dba8ba36b745?q=80&w=1200&h=630&fit=crop">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Ultimate JP Mix">
+    <meta name="twitter:description" content="คลังเพลงญี่ปุ่น พร้อมเนื้อเพลงซิงค์และโรมาจิ — Ultimate JP Mix">
+    <meta name="twitter:image" content="https://images.unsplash.com/photo-1470225620780-dba8ba36b745?q=80&w=1200&h=630&fit=crop">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="style.css">
+    <script>
+        // กั้นแถบนำทางไว้ตามสถานะที่บันทึกไว้ก่อน CSS วาดหน้าจอครั้งแรก
+        // (ป้องกันแถบกะพริบกางเต็มสักครู่ตอนเปิดหน้าเว็บ)
+        try {
+            if (localStorage.getItem('ws_sidebar_collapsed') !== '0') {
+                document.documentElement.classList.add('sidebar-collapsed');
+            }
+        } catch (e) {}
+        // โหมด Minimal ของแถบควบคุม Now Playing: กั้นสถานะไว้ก่อน CSS วาดหน้าจอครั้งแรก
+        // - จำสถานะที่ผู้ใช้กดเอง (ws_np_minimal)
+        // - จอแคบกว่า 1240px ยุบให้อัตโนมัติ (จุดตัดเดียวกับที่เลย์เอาต์เริ่มบีบใน style.css)
+        //   ค่านี้ต้องตรงกับ NP_MINIMAL_BREAKPOINT ใน js/ui-shell.js
+        try {
+            (function () {
+                var savedMinimal = localStorage.getItem('ws_np_minimal') === '1';
+                var narrowScreen = window.matchMedia('(max-width: 1240px)').matches;
+                if (savedMinimal || narrowScreen) {
+                    document.documentElement.classList.add('np-minimal');
+                }
+            })();
+        } catch (e) {}
+    </script>
+</head>
+<body>
+    <div id="loadingOverlay">
+        <div>กำลังโหลดข้อมูลคลังเพลง...</div>
+    </div>
+
+    <div id="app-shell">
+        <!-- ================= Sidebar ================= -->
+        <aside class="sidebar">
+            <div class="sidebar-head">
+                <div class="sidebar-brand">
+                    <span class="sidebar-brand-mark"><i class="fa-solid fa-music"></i></span>
+                    <span class="sidebar-brand-text">Ultimate JP Mix</span>
+                </div>
+                <button id="sidebarToggle" class="sidebar-toggle" onclick="toggleSidebar()"
+                        title="พับแถบด้านข้าง" aria-label="พับแถบด้านข้าง" aria-expanded="true">
+                    <i class="fa-solid fa-bars"></i>
+                </button>
+            </div>
+            <nav class="sidebar-nav">
+                <button class="nav-item active" data-view="home" onclick="wm.showView('home')" title="หน้าแรก">
+                    <i class="fa-solid fa-house"></i><span>หน้าแรก</span>
+                </button>
+                <button class="nav-item" data-view="library" onclick="wm.openLibrary()" title="คลังเพลง">
+                    <i class="fa-solid fa-record-vinyl"></i><span>คลังเพลง</span>
+                </button>
+                <button class="nav-item" data-view="artists" onclick="wm.openArtists()" title="ศิลปิน">
+                    <i class="fa-solid fa-microphone-lines"></i><span>ศิลปิน</span>
+                </button>
+                <button class="nav-item" onclick="openQueuePanel()" title="คิวเพลง">
+                    <i class="fa-solid fa-list-ol"></i><span>คิวเพลง</span>
+                    <span id="queueNavCount" class="nav-badge" style="display:none;"></span>
+                </button>
+                <button class="nav-item" data-view="playlists" onclick="openPlaylistsView()" title="Playlist">
+                    <i class="fa-solid fa-list"></i><span>Playlist</span>
+                </button>
+                <button class="nav-item" data-view="profile" onclick="wm.openProfile()" title="โปรไฟล์">
+                    <i class="fa-solid fa-circle-user"></i><span>โปรไฟล์</span>
+                </button>
+                <button class="nav-item" data-view="settings" onclick="wm.openSettings()" title="ตั้งค่า">
+                    <i class="fa-solid fa-gear"></i><span>ตั้งค่า</span>
+                </button>
+                <button class="nav-item" onclick="window.openDiscordSheet()" title="เชื่อมสถานะกำลังฟังเพลงกับ Discord">
+                    <i class="fa-brands fa-discord" style="color:#5865F2;"></i><span>เชื่อม Discord</span>
+                    <span id="discordNavDot" class="discord-nav-dot" style="display:none;"></span>
+                </button>
+            </nav>
+
+            <div class="nav-divider" id="sidebarAdminDivider" style="display:none;"></div>
+            <div id="sidebarAdminSection" style="display:none;">
+                <div class="nav-section-label">สำหรับแอดมิน</div>
+                <button class="nav-item" onclick="window.open('./admin/', '_blank')" title="แผงจัดการเพลง (ใหม่)">
+                    <i class="fa-solid fa-screwdriver-wrench"></i><span>แผงจัดการเพลง (ใหม่)</span>
+                </button>
+                <button class="nav-item" onclick="openSingerColorManager(window.db)" title="สีนักร้อง">
+                    <i class="fa-solid fa-palette"></i><span>สีนักร้อง</span>
+                </button>
+                <button class="nav-item" onclick="window.open('./admin/#/backup', '_blank')" title="สำรองข้อมูล">
+                    <i class="fa-solid fa-database"></i><span>สำรองข้อมูล</span>
+                </button>
+            </div>
+
+            <div class="sidebar-spacer"></div>
+
+            <div class="sidebar-footer">
+                <button id="btnHeaderLogin" onclick="loginWithGoogle()">
+                    <i class="fa-brands fa-google"></i><span>เข้าสู่ระบบด้วย Google</span>
+                </button>
+                <div id="profileBar" class="profile-bar" onclick="handleProfileClick()" title="เข้าสู่ระบบ">
+                    <div id="profileAvatar" class="profile-avatar">
+                        <i class="fa-solid fa-user" id="profileAvatarIcon"></i>
+                    </div>
+                    <div class="profile-info">
+                        <div class="profile-name" id="profileName">เข้าสู่ระบบ</div>
+                        <div class="profile-email" id="profileEmail">ใช้บัญชี Google</div>
+                        <div id="profileAdminTag" class="profile-admin-tag" style="display:none;">แอดมิน</div>
+                    </div>
+                    <i class="fa-solid fa-chevron-right profile-chevron" id="profileChevron"></i>
+                </div>
+                <div id="profileMenu" class="profile-menu">
+                    <div class="profile-menu-header">
+                        <div id="profileMenuAvatar" class="profile-menu-avatar">
+                            <i class="fa-solid fa-user" id="profileMenuAvatarIcon"></i>
+                        </div>
+                        <div id="profileMenuName" class="profile-menu-name">-</div>
+                        <div id="profileMenuEmail" class="profile-menu-email">-</div>
+                    </div>
+                    <div class="profile-menu-divider"></div>
+                    <button class="profile-menu-btn" onclick="logout()">
+                        <i class="fa-solid fa-right-from-bracket"></i>
+                        <span>ออกจากระบบ</span>
+                    </button>
+                </div>
+                <div class="profile-version" id="profileVersion" onclick="openChangelogSheet()">-</div>
+            </div>
+        </aside>
+
+        <!-- ================= Main content ================= -->
+        <main class="main-content">
+
+            <!-- ---- Home view ---- -->
+            <section id="view-home" class="content-view active">
+                <header class="content-header">
+                    <h1 class="content-title">หน้าแรก</h1>
+                    <button id="btnDockNotify" class="icon-btn" onclick="window.openNotifyWindow()" title="ประวัติการเพิ่มเพลงทั้งหมด">
+                        <i class="fa-solid fa-bell"></i>
+                        <span id="notifyBadge" class="notify-badge" style="display:none;"></span>
+                    </button>
+                </header>
+                <div class="content-body">
+                    <div id="homeHeroBanner" class="home-hero-slot"></div>
+
+                    <div class="home-section-head">
+                        <h2 class="section-title" style="margin:0;">🆕 เพลงที่เพิ่มล่าสุด</h2>
+                        <div class="home-section-actions">
+                            <button id="btnExpandRecent" class="home-section-link" onclick="window.toggleHomeRowExpand('recentlyAddedList', this)">
+                                <i class="fa-solid fa-chevron-down"></i> ขยายดูเพิ่ม
+                            </button>
+                            <button class="home-section-link" onclick="window.openNotifyWindow()">
+                                <i class="fa-solid fa-clock-rotate-left"></i> ดูประวัติทั้งหมด
+                            </button>
+                        </div>
+                    </div>
+                    <div id="recentlyAddedList" class="home-random-row"></div>
+
+                    <div id="content-system-top">
+                        <div id="systemTopList">
+                            <div style="text-align:center; color:var(--text-3); margin-top:20px;">กำลังโหลดเพลงยอดนิยม...</div>
+                        </div>
+                    </div>
+
+                    <div id="content-artist-widget">
+                        <div id="artistWidgetContent">
+                            <div style="text-align:center; color:var(--text-3); margin-top:20px;">กำลังโหลดศิลปิน...</div>
+                        </div>
+                    </div>
+
+                    <div class="home-section-head">
+                        <h2 class="section-title" style="margin:0;">✨ เพลงสุ่มน่าฟัง</h2>
+                        <div class="home-section-actions">
+                            <button id="btnExpandRandom" class="home-section-link" onclick="window.toggleHomeRowExpand('randomSongList', this)">
+                                <i class="fa-solid fa-chevron-down"></i> ขยายดูเพิ่ม
+                            </button>
+                            <button class="widget-refresh-btn" onclick="renderRandomPlaylist()" title="สุ่มใหม่">
+                                <i class="fa-solid fa-arrows-rotate"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div id="randomSongList" class="home-random-row"></div>
+                </div>
+            </section>
+
+            <!-- ---- Library view ---- -->
+            <section id="view-library" class="content-view">
+                <header class="content-header">
+                    <h1 class="content-title">คลังเพลง</h1>
+                    <div class="header-actions">
+                        <input type="text" id="searchInput" class="search-input" placeholder="🔍 ค้นหาชื่อเพลง หรือ ศิลปิน..." oninput="filterSongs()">
+                        <select id="sortSelect" class="sort-select" onchange="setSongSort(this.value)" title="เรียงลำดับ">
+                            <option value="alpha" selected>เรียงตามตัวอักษร</option>
+                            <option value="oldest">วันเก่า → ใหม่</option>
+                            <option value="newest">วันใหม่ → เก่า</option>
+                        </select>
+                        <button id="btnAddSong" class="btn-primary" onclick="openAddView()" style="display:none; margin:0; white-space:nowrap;">✨ เพิ่มเพลง</button>
+                    </div>
+                </header>
+                <div class="content-body">
+                    <div id="artistFilterBanner" class="artist-filter-banner" style="display:none;">
+                        <i class="fa-solid fa-filter"></i>
+                        <span>กำลังดูเฉพาะเพลงของ <b id="artistFilterName">-</b></span>
+                        <button class="artist-filter-clear" onclick="clearArtistFilter()" title="ดูเพลงทั้งหมด">✕ ดูทั้งหมด</button>
+                    </div>
+                    <div id="songList" class="song-list"></div>
+                </div>
+            </section>
+
+            <!-- ---- Artists view ---- -->
+            <section id="view-artists" class="content-view">
+                <header class="content-header">
+                    <h1 class="content-title">ศิลปิน</h1>
+                    <div class="header-actions">
+                        <input type="text" id="artistSearch" class="search-input" placeholder="🔍 ค้นหาชื่อศิลปิน..." oninput="filterArtistList()">
+                        <select id="artistSortSelect" class="sort-select" onchange="setArtistSort(this.value)" title="เรียงลำดับ">
+                            <option value="name" selected>เรียงตามตัวอักษร</option>
+                            <option value="songs">จำนวนเพลงมาก → น้อย</option>
+                            <option value="plays">ยอดฟังมาก → น้อย</option>
+                            <option value="newest">เพลงใหม่ → เก่า</option>
+                        </select>
+                        <span id="artistCount" class="artist-count"></span>
+                    </div>
+                </header>
+                <div class="content-body">
+                    <div id="artistGrid" class="artist-grid"></div>
+                </div>
+            </section>
+
+            <!-- ---- Settings view ---- -->
+            <section id="view-settings" class="content-view">
+                <header class="content-header"><h1 class="content-title">ตั้งค่า</h1></header>
+                <div class="content-body">
+                    <div id="content-settings" class="settings-body">
+                        <h3>🔀 โหมดเล่นเพลง</h3>
+                        <div style="margin-bottom:25px;">
+                            <label class="lang-toggle" style="display:inline-flex;">
+                                <input type="checkbox" id="toggleShuffleBtn" onchange="toggleShuffle(this.checked)"> สุ่มเพลงอัตโนมัติเมื่อเล่นจบ
+                            </label>
+                        </div>
+
+                        <h3>🎬 อนิเมชั่นเปลี่ยนเพลง</h3>
+                        <div style="margin-bottom:25px;">
+                            <label class="lang-toggle" style="display:inline-flex;">
+                                <input type="checkbox" id="toggleSongTransition" onchange="setSongTransition(this.checked)" checked> แสดงอนิเมชั่นตอนเปลี่ยนเพลง
+                            </label>
+                        </div>
+
+                        <h3>📝 ขนาดตัวอักษรเนื้อเพลง</h3>
+                        <input type="range" id="sliderFontSize" min="0.8" max="2.5" step="0.1" value="1.15" oninput="setLyricFontSize(this.value)" style="margin-bottom:30px;">
+
+                        <h3>📂 แถบนำทางด้านข้าง</h3>
+                        <div style="margin-bottom:25px;">
+                            <label class="lang-toggle" style="display:inline-flex;">
+                                <input type="checkbox" id="toggleSidebarCollapsed" onchange="setSidebarCollapsed(this.checked)"> พับแถบนำทางให้เหลือแต่ไอคอน
+                            </label>
+                        </div>
+
+                        <h3>🈯️ แสดง/ซ่อนภาษา (โหมดปกติ)</h3>
+                        <div id="lyricLangTogglesNormal" style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:25px;">
+                            <label class="lang-toggle"><input type="checkbox" data-lang="0" checked onchange="toggleLang(0, this, 'normal')"> 🇯🇵 ญี่ปุ่น</label>
+                            <label class="lang-toggle"><input type="checkbox" data-lang="1" checked onchange="toggleLang(1, this, 'normal')"> 🔤 โรมาจิ</label>
+                            <label class="lang-toggle"><input type="checkbox" data-lang="2" checked onchange="toggleLang(2, this, 'normal')"> 🇹🇭 ไทย</label>
+                        </div>
+
+                        <h3>🈯️ แสดง/ซ่อนภาษา (โหมด Immersive)</h3>
+                        <div id="lyricLangTogglesImmersive" style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:25px;">
+                            <label class="lang-toggle"><input type="checkbox" data-lang="0" checked onchange="toggleLang(0, this, 'immersive')"> 🇯🇵 ญี่ปุ่น</label>
+                            <label class="lang-toggle"><input type="checkbox" data-lang="1" onchange="toggleLang(1, this, 'immersive')"> 🔤 โรมาจิ</label>
+                            <label class="lang-toggle"><input type="checkbox" data-lang="2" checked onchange="toggleLang(2, this, 'immersive')"> 🇹🇭 ไทย</label>
+                        </div>
+
+                        <h3>🪟 แสดง/ซ่อนภาษา (โหมด PiP)</h3>
+                        <div id="lyricLangTogglesPiP" style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:25px;">
+                            <label class="lang-toggle"><input type="checkbox" data-lang="0" checked onchange="toggleLang(0, this, 'pip')"> 🇯🇵 ญี่ปุ่น</label>
+                            <label class="lang-toggle"><input type="checkbox" data-lang="1" onchange="toggleLang(1, this, 'pip')"> 🔤 โรมาจิ</label>
+                            <label class="lang-toggle"><input type="checkbox" data-lang="2" checked onchange="toggleLang(2, this, 'pip')"> 🇹🇭 ไทย</label>
+                        </div>
+
+                        <h3>🎧 สถานะกำลังฟังเพลงบน Discord (Rich Presence)</h3>
+                        <div class="version-panel" style="margin-bottom:25px;">
+                            <div class="version-row">
+                                <span class="version-label">สถานะการเชื่อมต่อ</span>
+                                <span class="version-value" id="discordSettingsStatusText">⚪ ใช้งานผ่านเว็บเบราว์เซอร์</span>
+                            </div>
+                            <div class="version-actions" style="margin-top:12px;">
+                                <button class="btn-primary" style="background:#5865F2; border-color:#5865F2;" onclick="window.openDiscordSheet()">
+                                    <i class="fa-brands fa-discord"></i> ดาวน์โหลดแอป / ตั้งค่าการเชื่อม Discord
+                                </button>
+                                <button class="btn-secondary" onclick="window.openYouTubeLoginPopup()">
+                                    <i class="fa-brands fa-youtube" style="color:#ff3b30;"></i> ล็อกอิน YouTube Premium ในแอป
+                                </button>
+                            </div>
+                        </div>
+
+                        <h3>🔄 เวอร์ชันแอป</h3>
+                        <div class="version-panel">
+                            <div class="version-row">
+                                <span class="version-label">เวอร์ชันที่ใช้อยู่</span>
+                                <span class="version-value" id="versionCurrent">-</span>
+                            </div>
+                            <div class="version-row">
+                                <span class="version-label">เวอร์ชันล่าสุด</span>
+                                <span class="version-value" id="versionLatest">-</span>
+                            </div>
+                            <div class="version-row">
+                                <span class="version-label">สถานะ</span>
+                                <span class="version-status" id="versionStatus">⏳ กำลังรอการตรวจสอบ</span>
+                            </div>
+                            <div class="version-row">
+                                <span class="version-label">ตรวจสอบล่าสุด</span>
+                                <span class="version-value" id="versionLastCheck">-</span>
+                            </div>
+                            <div class="version-note" id="versionNote" style="display:none;"></div>
+                            <div class="version-actions">
+                                <button id="btnCheckVersion" class="btn-secondary" onclick="checkAppVersion()"><i class="fa-solid fa-arrows-rotate"></i> ตรวจสอบเวอร์ชัน</button>
+                                <button id="btnUpdateDetails" class="btn-primary" style="display:none;" onclick="openUpdateSheet()"><i class="fa-solid fa-download"></i> อัปเดตทันที</button>
+                                <button id="btnChangelog" class="btn-secondary" onclick="openChangelogSheet()"><i class="fa-solid fa-clock-rotate-left"></i> ประวัติการอัปเดต</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ---- Playlists view ---- -->
+            <section id="view-playlists" class="content-view">
+                <header class="content-header"><h1 class="content-title">🎧 Playlist ของฉัน</h1></header>
+                <div class="content-body">
+                    <div id="playlistsContainer"></div>
+                </div>
+            </section>
+
+            <!-- ---- Profile & Stats view ---- -->
+            <section id="view-profile" class="content-view">
+                <header class="content-header"><h1 class="content-title">โปรไฟล์และสถิติ</h1></header>
+                <div class="content-body">
+                    <div id="profileViewContainer">
+                        <div style="text-align:center; color:var(--text-3); margin-top:20px;">กำลังโหลดข้อมูลโปรไฟล์และสถิติ...</div>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- ================= Persistent player bar (was #liveActivity) ================= -->
+    <div id="liveActivity" class="player-bar hidden" onclick="if(window.currentSongId) wm.openPlayer(document.getElementById('liveTitle').innerText)" title="เปิดหน้าเครื่องเล่น">
+        <div id="playerProgressBarBg" class="player-progress-bg"></div>
+        <div class="player-bar-inner">
+            <div class="player-left">
+                <div class="live-thumb" id="liveThumb"><div class="mini-disc"></div></div>
+                <div class="live-info">
+                    <div id="liveTitle" class="live-title">-</div>
+                    <div id="liveArtist" class="live-artist">-</div>
+                </div>
+            </div>
+            <div class="player-center">
+                <div class="live-controls">
+                    <button class="live-btn" onclick="event.stopPropagation(); prevLiveSong()" title="ก่อนหน้า"><i class="fa-solid fa-backward-step"></i></button>
+                    <button id="livePlayPauseBtn" class="live-btn" onclick="event.stopPropagation(); toggleLivePlay()" title="เล่น/พัก"><i class="fa-solid fa-pause"></i></button>
+                    <button class="live-btn" onclick="event.stopPropagation(); nextLiveSong()" title="ถัดไป"><i class="fa-solid fa-forward-step"></i></button>
+                </div>
+            </div>
+            <div class="player-right">
+                <div class="live-icon"><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div></div>
+                <button class="icon-btn queue-bar-btn" onclick="event.stopPropagation(); openQueuePanel()" title="คิวเพลง">
+                    <i class="fa-solid fa-list-ol"></i>
+                    <span id="queueCountBadge" class="notify-badge" style="display:none;"></span>
+                </button>
+                <button class="icon-btn" onclick="event.stopPropagation(); togglePiPMode()" title="หน้าต่างลอย (PiP)"><i class="fa-solid fa-clone"></i></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= Now Playing (expanded) ================= -->
+    <div id="nowPlayingView" class="now-playing-view">
+        <canvas id="npDynamicBg" class="np-dynamic-bg" aria-hidden="true"></canvas>
+        <div class="np-header">
+            <button onclick="wm.collapseNowPlaying()" title="ย่อหน้าต่าง"><i class="fa-solid fa-chevron-down"></i></button>
+            <span class="np-header-title" onclick="wm.collapseNowPlaying()" style="cursor:pointer;">กำลังเล่น</span>
+            <div class="np-header-right">
+                <button id="btnDockAdminSync" onclick="wm.toggleSyncPanel()" title="⏱ จัดการซิงค์เนื้อเพลง">⏱</button>
+                <button class="np-queue-btn" onclick="openQueuePanel()" title="เปิดหน้าคิวเพลง">
+                    <i class="fa-solid fa-list-ol"></i>
+                    <span id="npQueueCount" class="np-queue-badge" style="display:none;"></span>
+                </button>
+                <button id="btnImmersive" class="np-immersive-btn" onclick="wm.toggleImmersive()" title="โหมด Immersive (ขยายวิดีโอเกือบเต็มจอ + เนื้อเพลง)">
+                    <i class="fa-solid fa-expand"></i>
+                </button>
+                <button onclick="togglePiPMode()" title="หน้าต่างลอย (PiP)"><i class="fa-solid fa-clone"></i></button>
+            </div>
+        </div>
+        <div class="np-body">
+            <div class="np-media">
+                <div class="np-media-frame" id="npMediaFrame">
+                    <div id="content-player" style="width:100%; height:100%; background:#000;">
+                        <div id="youtubePlayer" style="width:100%; height:100%;"></div>
+                    </div>
+                    <div class="np-vinyl-stage" id="npVinylStage" onclick="window.toggleVinylView()" title="คลิกที่แผ่นเพื่อดูวิดีโอ">
+                        <div class="np-vinyl-disc">
+                            <div class="np-vinyl-label" id="npVinylLabel"><i class="fa-solid fa-music"></i></div>
+                            <div class="np-vinyl-spindle"></div>
+                        </div>
+                        <div class="np-vinyl-hint">💿 คลิกที่แผ่นเพื่อดูวิดีโอ</div>
+                    </div>
+                </div>
+
+                <div class="np-controls-block">
+                    <div class="np-track-meta">
+                        <div class="np-track-thumb" id="npTrackThumb"><div class="mini-disc"></div></div>
+                        <div class="np-track-info">
+                            <div id="npTrackTitle" class="np-track-title">-</div>
+                            <div id="npTrackArtist" class="np-track-artist">-</div>
+                        </div>
+                        <span id="npVideoQuality" class="np-video-quality" title="ความละเอียดวิดีโอ">–</span>
+                        <button class="np-ctrl-queue-btn" onclick="openQueuePanel()" title="เปิดหน้าคิวเพลง">
+                            <i class="fa-solid fa-list-ol"></i>
+                            <span id="npControlsQueueCount" class="np-queue-badge" style="display:none;"></span>
+                        </button>
+                        <button id="btnImmersiveControls" class="np-immersive-text-btn" onclick="wm.toggleImmersive()" title="โหมด Immersive (ขยายวิดีโอเกือบเต็มจอ + เนื้อเพลง)">
+                            Immsv
+                        </button>
+                        <button id="btnNpMinimize" class="np-minimize-btn" onclick="wm.toggleNpMinimal()"
+                                title="ย่อแถบควบคุม" aria-label="ย่อแถบควบคุม" aria-expanded="true">
+                            <i class="fa-solid fa-chevron-down"></i>
+                        </button>
+                    </div>
+                    <div class="np-scrub" id="npScrub" title="ลากเพื่อไปยังตำแหน่งเพลง">
+                        <div class="np-scrub-fill" id="npScrubFill"></div>
+                    </div>
+                    <div class="np-controls-row">
+                        <button class="np-ctrl-btn" onclick="prevLiveSong()" title="ก่อนหน้า"><i class="fa-solid fa-backward-step"></i></button>
+                        <button id="npPlayPauseBtn" class="np-ctrl-btn np-play-btn" onclick="toggleLivePlay()" title="เล่น/พัก"><i class="fa-solid fa-pause"></i></button>
+                        <button class="np-ctrl-btn" onclick="nextLiveSong()" title="ถัดไป"><i class="fa-solid fa-forward-step"></i></button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="np-lyrics-panel" id="content-lyrics">
+                <div id="versionContainer" style="display:none;"></div>
+                <div id="lyricsContainer" class="lyrics-container"></div>
+            </div>
+
+            <div id="syncPanel" class="sync-panel" style="display:none;">
+                <div class="sync-panel-header">
+                    <span id="syncPanelTitle">⏱ จัดการซิงค์</span>
+                    <button class="modal-close-btn" onclick="wm.toggleSyncPanel()"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="sync-panel-body">
+                    <div id="content-admin-sync">
+                        <div class="sticky-sync-bar" id="lyricControlBtnGroup">
+                            <button class="btn-secondary" onclick="prevLyric(); this.blur();">⏮ ย้อน (ลบเวลา)</button>
+                            <button class="btn-primary" onclick="nextLyric(); this.blur();" style="background:#ffcc00; color:#000;">⏭ ถัดไป (จับจังหวะ)</button>
+                        </div>
+                        <div class="sync-hotkeys-hint">
+                            ⌨️ <b>Space</b> จับจังหวะ · <b>←/↑</b> ย้อน · <b>→/↓</b> ถัดไป · <b>Esc</b> ปิดแผง
+                        </div>
+                        <div id="timestampList" class="timestamp-list"></div>
+                        <button id="btnResetSync" class="btn-secondary" onclick="resetSync()" style="margin-top:15px; width:100%;">🔄 ล้างเวลาซิงค์เริ่มใหม่</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="npQueuePanel" class="sync-panel" style="display:none;">
+                <div class="sync-panel-header">
+                    <span>🎵 คิวเพลง <span id="npQueuePanelCount" class="queue-panel-count">0</span></span>
+                    <button class="modal-close-btn" onclick="window.toggleNpQueuePanel()"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="sync-panel-body">
+                    <button class="btn-secondary" onclick="window.playQueueHead()" style="margin-bottom:12px; width:100%;">▶️ เล่นเพลงแรกในคิว</button>
+                    <div id="npQueueList"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= คิวเพลง (Queue drawer) ================= -->
+    <div id="queuePanel" class="queue-panel">
+        <div class="queue-panel-header">
+            <div class="queue-panel-title">🎵 คิวเพลง <span id="queuePanelCount" class="queue-panel-count">0</span></div>
+            <div class="queue-panel-actions">
+                <button class="btn-secondary" onclick="window.playQueueHead()" title="เล่นเพลงแรกในคิว">▶️ เล่น</button>
+                <button class="btn-secondary" onclick="window.clearQueue()" title="ล้างคิว"><i class="fa-solid fa-trash-can"></i></button>
+                <button class="modal-close-btn" onclick="window.closeQueuePanel()"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        </div>
+        <div class="queue-panel-body" id="queueList"></div>
+    </div>
+
+    <!-- ================= Add / Edit song modal ================= -->
+    <div id="modalBackdrop" class="modal-backdrop" onclick="window.closeSheet()"></div>
+
+    <div id="modalAdd" class="modal-sheet">
+        <div class="modal-header">
+            <span id="modalAddTitle">เพิ่มเพลงใหม่</span>
+            <button class="modal-close-btn" onclick="window.closeAddModal()"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="modal-body">
+            <div id="content-add">
+                <label>ชื่อเพลง:</label>
+                <input type="text" id="inputTitle" placeholder="เช่น ソワレ (Soirée)">
+                <label>ชื่อศิลปิน:</label>
+                <input type="text" id="inputArtist" placeholder="เช่น [Suisei] [Miko]" list="artistList">
+                <datalist id="artistList"></datalist>
+                <label>ลิงก์ YouTube:</label>
+                <input type="text" id="inputAudio" placeholder="วางลิงก์วิดีโอ YouTube ที่นี่">
+                <label class="mv-toggle">
+                    <input type="checkbox" id="inputHasMv" checked>
+                    <span>เพลงนี้มี MV — <b>ปิดออก</b> ถ้าวิดีโอเป็นภาพนิ่ง/ไม่มีภาพ แอปจะแสดง <b>แผ่นไวนิลหมุน</b> แทน</span>
+                </label>
+                <label>เนื้อเพลง:</label>
+                <textarea id="inputLyrics" placeholder="ท่อนที่ 1 ญี่ปุ่น&#10;ท่อนที่ 1 โรมาจิ&#10;ท่อนที่ 1 ไทย&#10;&#10;ท่อนที่ 2..."></textarea>
+
+                <hr style="border:0; border-top:1px solid var(--border-soft); margin:20px 0 10px 0;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                    <label style="margin:0; color:#ffcc00; font-size:.9em;">🎧 เวอร์ชัน Cover (ถ้ามี)</label>
+                    <button class="btn-secondary" onclick="addCoverInput()" style="padding:4px 10px; font-size:.8em; background:rgba(255,204,0,.2); color:#ffcc00; border:1px solid rgba(255,204,0,.4);">➕ เพิ่ม Cover</button>
+                </div>
+                <div id="coverInputsContainer"></div>
+
+                <button id="btnSave" class="btn-primary" onclick="saveSong()" style="width:100%; margin-top:15px;">💾 บันทึกเพลง</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= Generic sheet (Notify / Singer colors) ================= -->
+    <div id="genericModalSheet" class="modal-sheet modal-wide">
+        <div class="modal-header">
+            <span id="genericModalTitle">-</span>
+            <button class="modal-close-btn" onclick="window.closeSheet()"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="modal-body" id="genericModalBody" style="max-height:70vh;"></div>
+    </div>
+
+    <!-- ================= Banner แจ้งเตือนเวอร์ชันใหม่ ================= -->
+    <div id="updateBanner" class="update-banner">
+        <div class="update-banner-text">
+            <i class="fa-solid fa-arrow-up-right-dots"></i>
+            <span>มีเวอร์ชันใหม่ <b id="updateBannerVersion">-</b> พร้อมใช้งาน</span>
+            <span id="updateBannerBadge" class="update-banner-badge" style="display:none;">บังคับอัปเดต</span>
+        </div>
+        <div class="update-banner-actions">
+            <button id="btnUpdateNow" class="btn-primary" onclick="applyAppUpdate()">อัปเดตทันที</button>
+            <button class="btn-secondary" onclick="openUpdateSheet()">รายละเอียด</button>
+            <button class="update-banner-close" onclick="dismissUpdateBanner()" title="ปิด"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+    </div>
+
+    <!-- ================= Scripts ================= -->
+    <script defer src="pip.js"></script>
+    <script defer src="notify.js"></script>
+    <script type="module" src="js/config.js"></script>
+    <script type="module" src="js/utils.js"></script>
+    <script type="module" src="js/ui-shell.js"></script>
+    <script type="module" src="js/settings.js"></script>
+    <script type="module" src="js/version.js"></script>
+    <script type="module" src="js/home.js"></script>
+    <script type="module" src="js/library.js"></script>
+<script type="module" src="js/artists.js"></script>
+    <script type="module" src="js/discord-presence.js"></script>
+    <script type="module" src="js/player.js"></script>
+    <script type="module" src="js/sync-hotkeys.js"></script>
+    <script type="module" src="js/singerColors.js"></script>
+    <script type="module" src="js/userdata.js"></script>
+    <script type="module" src="js/stats.js"></script>
+    <script type="module" src="js/main.js"></script>
+
+    <!-- stamp ทุกไฟล์ในเครื่องด้วย build id (+ __r token ตอนกดอัปเดต) เพื่อไม่ให้เจอของเก่าใน cache
+         (วางไว้ท้ายสุด เพราะ module/defer จะถูกโหลดหลัง parser จบ แก้ src ทันเวลานั้น) -->
+    <script>
+        (function () {
+            var meta = document.querySelector('meta[name="app-build"]');
+            if (!meta || !meta.content) return;
+            var token = new URL(window.location.href).searchParams.get('__r') || '';
+            var stamp = encodeURIComponent(meta.content + (token ? '.' + token : ''));
+            document.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach(function (el) {
+                var attr = el.getAttribute('src') ? 'src' : 'href';
+                var raw = el.getAttribute(attr);
+                if (!raw || /^(https?:)?\/\//.test(raw) || raw.indexOf('?') !== -1) return;
+                el.setAttribute(attr, raw + '?v=' + stamp);
+            });
+        })();
+    </script>
+
+</body>
+</html>
