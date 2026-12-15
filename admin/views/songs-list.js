@@ -1,4 +1,4 @@
-﻿import { listSongs, removeSong, listSongHistory, restoreSongHistory } from "../services/songs.js";
+import { listSongs, removeSong, listSongHistory, restoreSongHistory } from "../services/songs.js";
 import { escapeHtml, fmtDate } from "../services/common.js";
 import { parseLyrics } from "../../shared/lyrics.js";
 
@@ -12,7 +12,7 @@ export async function renderSongsList(main) {
     <div class="topbar">
       <div>
         <h1>จัดการเพลง</h1>
-        <div class="muted">เพิ่ม แก้ ลบ ซิงค์ และกู้คืนเพลง (ผ่าน service เดียว)</div>
+        <div class="muted">ค้นหา แก้ ลบ ซิงค์ และกู้คืนเพลง (ผ่าน service กลาง)</div>
       </div>
       <div class="row">
         <a class="btn primary" href="#/songs/new">+ เพิ่มเพลง</a>
@@ -29,7 +29,7 @@ export async function renderSongsList(main) {
             <option value="hascover">มี Cover</option>
           </select>
           <select id="sortBy" style="width:auto;">
-            <option value="newest">ใหม่ล่าสุด</option>
+            <option value="newest">เพิ่มล่าสุด</option>
             <option value="oldest">เก่าสุด</option>
             <option value="title">ชื่อเพลง</option>
             <option value="artist">ศิลปิน</option>
@@ -47,7 +47,7 @@ export async function renderSongsList(main) {
 
     <div class="card" style="margin-top:16px;">
       <div class="row spread">
-        <h3 class="section-title" style="margin:0;">ประวัติการแก้/ลบล่าสุด (กู้คืนได้)</h3>
+        <h3 class="section-title" style="margin:0;">ประวัติแก้ไข/ลบล่าสุด (กู้คืนได้)</h3>
         <button class="btn" id="btnRefreshHistory">รีเฟรชประวัติ</button>
       </div>
       <div id="historyStatus" class="status"></div>
@@ -89,7 +89,7 @@ export async function renderSongsList(main) {
       const pills = [
         synced ? `<span class="pill ok">ซิงค์แล้ว</span>` : `<span class="pill warn">ยังไม่ซิงค์</span>`,
         coverCount ? `<span class="pill">Cover ${coverCount}</span>` : '',
-        `<span class="pill">${blocks} ท่อน</span>`
+        `<span class="pill">${blocks} บล็อก</span>`
       ].filter(Boolean).join(' ');
       return `<tr>
         <td><div style="font-weight:600;">${escapeHtml(s.title||'-')}</div><div class="small">${escapeHtml(s.id)}</div></td>
@@ -108,7 +108,7 @@ export async function renderSongsList(main) {
       btn.onclick = async () => {
         const id = btn.getAttribute('data-del');
         const song = songs.find(x => x.id === id);
-        if (!confirm(`ลบเพลง "${song?.title || id}" ?\n\nระบบจะเก็บสำเนาลง songHistory ก่อนลบ เพื่อกู้คืนได้`)) return;
+        if (!confirm(`ลบเพลง "${song?.title || id}" ?\n\nระบบจะเก็บ snapshot ใน songHistory ก่อนลบ เพื่อกู้คืนได้`)) return;
         btn.disabled = true;
         status.className = 'status'; status.textContent = 'กำลังลบ...';
         const res = await removeSong(id);
@@ -150,7 +150,7 @@ export async function renderSongsList(main) {
         </tr>`).join('');
       hBody.querySelectorAll('[data-restore]').forEach(btn => {
         btn.onclick = async () => {
-          if (!confirm('กู้คืนเพลงจากประวัตินี้? (ระบบจะ snapshot สถานะปัจจุบันก่อนถ้ามี)')) return;
+          if (!confirm('กู้คืนเพลงจากประวัตินี้? (ระบบจะ snapshot สถานะปัจจุบันก่อนกู้คืน)')) return;
           btn.disabled = true;
           hStatus.textContent = 'กำลังกู้คืน...';
           const res = await restoreSongHistory(btn.getAttribute('data-restore'));

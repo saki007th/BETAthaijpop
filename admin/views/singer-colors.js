@@ -1,8 +1,8 @@
-﻿import { getSingerColors, saveSingerColors } from "../services/settings.js";
+import { getSingerColors, saveSingerColors } from "../services/settings.js";
 import { escapeHtml } from "../services/common.js";
 
 export async function renderSingerColors(main) {
-  main.innerHTML = `
+  main.innerHTML = 
     <div class="topbar">
       <div><h1>สีนักร้อง</h1><div class="muted">จัดการสีประจำตัวนักร้อง (settings/singerColors)</div></div>
     </div>
@@ -15,7 +15,7 @@ export async function renderSingerColors(main) {
       </div>
       <div id="status" class="status"></div>
       <div id="list"></div>
-    </div>`;
+    </div>;
 
   const status = main.querySelector('#status');
   const list = main.querySelector('#list');
@@ -24,22 +24,22 @@ export async function renderSingerColors(main) {
   function render() {
     const entries = Object.entries(colors).sort((a,b)=>a[0].localeCompare(b[0],'th'));
     if (!entries.length) { list.innerHTML = '<div class="muted">ยังไม่มีข้อมูลสี</div>'; return; }
-    list.innerHTML = entries.map(([name, color]) => `
+    list.innerHTML = entries.map(([name, color]) => 
       <div class="row" style="padding:8px 0;border-bottom:1px solid var(--line);">
-        <span style="width:18px;height:18px;border-radius:50%;background:${escapeHtml(color||'#666')};display:inline-block;border:1px solid var(--line);"></span>
-        <div style="min-width:180px;flex:1;">${escapeHtml(name)}</div>
-        <input type="color" data-color="${escapeHtml(name)}" value="${escapeHtml(color||'#888888')}" style="width:70px;padding:4px;">
-        <input type="text" data-hex="${escapeHtml(name)}" value="${escapeHtml(color||'')}" style="width:130px;">
-        <button class="btn danger" data-del="${escapeHtml(name)}">ลบ</button>
-      </div>`).join('');
-    list.querySelectorAll('[data-color]').forEach(inp => inp.oninput = () => { colors[inp.dataset.color] = inp.value; const hex = list.querySelector(`[data-hex="${CSS.escape(inp.dataset.color)}"]`); if (hex) hex.value = inp.value; render(); });
+        <span style="width:18px;height:18px;border-radius:50%;background:;display:inline-block;border:1px solid var(--line);"></span>
+        <div style="min-width:180px;flex:1;"></div>
+        <input type="color" data-color="" value="" style="width:70px;padding:4px;">
+        <input type="text" data-hex="" value="" style="width:130px;">
+        <button class="btn danger" data-del="">ลบ</button>
+      </div>).join('');
+    list.querySelectorAll('[data-color]').forEach(inp => inp.oninput = () => { colors[inp.dataset.color] = inp.value; const hex = list.querySelector([data-hex=""]); if (hex) hex.value = inp.value; render(); });
     list.querySelectorAll('[data-hex]').forEach(inp => inp.oninput = () => { colors[inp.dataset.hex] = inp.value.trim(); });
     list.querySelectorAll('[data-del]').forEach(btn => btn.onclick = () => { delete colors[btn.dataset.del]; render(); });
   }
 
   async function load() {
     status.textContent = 'กำลังโหลด...';
-    try { colors = await getSingerColors(); status.className='status ok'; status.textContent = `โหลดแล้ว ${Object.keys(colors).length} คน`; render(); }
+    try { colors = await getSingerColors(); status.className='status ok'; status.textContent = โหลดแล้ว  คน; render(); }
     catch(e){ console.error(e); status.className='status err'; status.textContent = 'โหลดไม่สำเร็จ: ' + (e?.message||e); }
   }
 

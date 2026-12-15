@@ -1,4 +1,4 @@
-﻿import { getSong, createSong, updateSong } from "../services/songs.js";
+import { getSong, createSong, updateSong } from "../services/songs.js";
 import { escapeHtml, youtubeId } from "../services/common.js";
 import { parseLyrics } from "../../shared/lyrics.js";
 
@@ -31,7 +31,7 @@ export async function renderSongEditor(main, { mode, songId }) {
       </div>
       <div class="row">
         <a class="btn" href="#/songs">กลับรายการ</a>
-        ${isEdit ? `<a class="btn" href="#/sync/${encodeURIComponent(songId)}">ไปหน้าซิงค์</a>` : ''}
+        ${isEdit ? `<a class="btn" href="#/sync/${encodeURIComponent(songId)}">หน้าซิงค์</a>` : ''}
       </div>
     </div>
 
@@ -48,7 +48,7 @@ export async function renderSongEditor(main, { mode, songId }) {
         </label>
         <label>เนื้อเพลง *</label>
         <textarea id="fLyrics">${escapeHtml(draft.lyrics)}</textarea>
-        <div class="small">แยกท่อนด้วยบรรทัดว่าง 1 บรรทัด (เหมือนระบบเดิม)</div>
+        <div class="small">แยกบล็อกด้วยบรรทัดว่าง 1 บรรทัด (เหมือนระบบเดิม)</div>
 
         <div id="syncWarning" class="notice hidden"></div>
         <div id="formErrors" class="status err"></div>
@@ -59,7 +59,7 @@ export async function renderSongEditor(main, { mode, songId }) {
       </div>
 
       <div class="card">
-        <h3 class="section-title">พรีวิววิดีโอ</h3>
+        <h3 class="section-title">ตัวอย่างวิดีโอ</h3>
         <div class="preview" id="ytPreview"><div class="small" style="padding:16px;">ใส่ลิงก์ YouTube เพื่อพรีวิว</div></div>
         <hr class="sep">
         <div class="row spread">
@@ -112,7 +112,7 @@ export async function renderSongEditor(main, { mode, songId }) {
     const changed = before !== now;
     if (changed && hasTimestamps) {
       syncWarning.classList.remove('hidden');
-      syncWarning.innerHTML = `⚠️ จำนวนท่อนเนื้อเพลงเปลี่ยนจาก <b>${before}</b> เป็น <b>${now}</b> และเพลงนี้มีข้อมูลซิงค์อยู่ การบันทึกจะให้คุณเลือกว่าจะ "ล้างเวลาซิงค์" หรือ "ยืนยันต่อ" (อาจทำให้เวลาไม่ตรงท่อน)`;
+      syncWarning.innerHTML = `⚠️ จำนวนบล็อกเนื้อเพลงเปลี่ยนจาก <b>${before}</b> เป็น <b>${now}</b> และเพลงนี้มีข้อมูลซิงค์อยู่ การบันทึกจะให้คุณเลือก "ล้างข้อมูลซิงค์" หรือ "คงไว้" (อาจไม่ตรงบล็อก)`;
     } else {
       syncWarning.classList.add('hidden');
       syncWarning.textContent = '';
@@ -149,7 +149,7 @@ export async function renderSongEditor(main, { mode, songId }) {
     if (isEdit) {
       const impact = checkSyncImpact();
       if (impact.changed && impact.hasTimestamps) {
-        const choice = prompt('จำนวนท่อนเปลี่ยนและมีข้อมูลซิงค์อยู่\nพิมพ์ CLEAR เพื่อล้างเวลาซิงค์ทั้งหมด\nพิมพ์ KEEP เพื่อยืนยันต่อโดยไม่ล้างเวลา\n(ยกเลิกเพื่อกลับไปแก้)', 'CLEAR');
+        const choice = prompt('จำนวนบล็อกเนื้อเพลงเปลี่ยนและมีข้อมูลซิงค์อยู่\nพิมพ์ CLEAR เพื่อล้างข้อมูลซิงค์ทั้งหมด\nพิมพ์ KEEP เพื่อคงข้อมูลซิงค์เดิมไว้\n(ยกเลิกเพื่อกลับไปแก้ไข)', 'CLEAR');
         if (choice === null) { saveStatus.textContent=''; return; }
         if (choice.toUpperCase() === 'CLEAR') {
           payload.timestamps = [];
@@ -201,7 +201,7 @@ export async function renderSongEditor(main, { mode, songId }) {
       return;
     }
     saveStatus.className='status ok';
-    saveStatus.textContent = 'บันทึกสำเร็จ';
+    saveStatus.textContent = 'บันทึกแล้ว';
     if (!isEdit) {
       location.hash = `#/songs/${encodeURIComponent(res.id)}`;
     } else {

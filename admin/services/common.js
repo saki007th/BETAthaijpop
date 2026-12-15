@@ -1,8 +1,8 @@
-﻿import { db, auth, provider, songsCollection, doc, getDoc, getDocs, addDoc, updateDoc, deleteDoc, setDoc, collection, signInWithPopup, signOut, onAuthStateChanged } from "../shared/firebase.js";
-import { isAdmin } from "../shared/auth.js";
-import { normalizeSong, validateSong, makeSongForCreate, makeSongForUpdate, stripUndefinedDeep } from "../shared/schema.js";
+﻿import { db, auth, provider, songsCollection, doc, getDoc, getDocs, addDoc, updateDoc, deleteDoc, setDoc, collection, increment, signInWithPopup, signOut, onAuthStateChanged } from "../../shared/firebase.js";
+import { isAdmin } from "../../shared/auth.js";
+import { normalizeSong, validateSong, makeSongForCreate, makeSongForUpdate, stripUndefinedDeep } from "../../shared/schema.js";
 
-export { db, auth, provider, songsCollection, doc, getDoc, getDocs, addDoc, updateDoc, deleteDoc, setDoc, collection, signInWithPopup, signOut, onAuthStateChanged, isAdmin, normalizeSong, validateSong, makeSongForCreate, makeSongForUpdate, stripUndefinedDeep };
+export { db, auth, provider, songsCollection, doc, getDoc, getDocs, addDoc, updateDoc, deleteDoc, setDoc, collection, increment, signInWithPopup, signOut, onAuthStateChanged, isAdmin, normalizeSong, validateSong, makeSongForCreate, makeSongForUpdate, stripUndefinedDeep };
 
 export function escapeHtml(value) {
   return String(value ?? "")
@@ -33,7 +33,7 @@ export async function ensureAdminSession() {
 
 export function fmtDate(ts) {
   if (!ts) return "-";
-  try { return new Date(ts).toLocaleString('th-TH'); } catch { return String(ts); }
+  try { return new Date(ts).toLocaleString("th-TH"); } catch { return String(ts); }
 }
 
 export function youtubeId(url) {

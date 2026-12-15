@@ -45,7 +45,7 @@ export function validateBackupPayload(payload) {
   if (payload.songs && !Array.isArray(payload.songs)) errors.push("songs ต้องเป็น array");
   if (payload.settings && typeof payload.settings !== "object") errors.push("settings ต้องเป็น object");
   // no userData allowed
-  if (payload.userData) errors.push("ไฟล์นี้มี userData ซึ่งระบบแอดมินใหม่ไม่รองรับการนำเข้า userData");
+  if (payload.userData) errors.push("ไฟล์นี้มี userData ซึ่งระบบแอดมินใหม่ไม่รองรับการนำเข้า userData (เพื่อความปลอดภัยของข้อมูลผู้ใช้)");
   const songs = Array.isArray(payload.songs) ? payload.songs : [];
   songs.forEach((s, i) => {
     const v = validateSong(s, { requireLyrics: false, requireAudio: false, requireTitle: false });
