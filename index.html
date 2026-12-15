@@ -92,10 +92,13 @@
             <div class="nav-divider" id="sidebarAdminDivider" style="display:none;"></div>
             <div id="sidebarAdminSection" style="display:none;">
                 <div class="nav-section-label">สำหรับแอดมิน</div>
+                <button class="nav-item" onclick="window.open('./admin/', '_blank')" title="แผงจัดการเพลง (ใหม่)">
+                    <i class="fa-solid fa-screwdriver-wrench"></i><span>แผงจัดการเพลง (ใหม่)</span>
+                </button>
                 <button class="nav-item" onclick="openSingerColorManager(window.db)" title="สีนักร้อง">
                     <i class="fa-solid fa-palette"></i><span>สีนักร้อง</span>
                 </button>
-                <button class="nav-item" onclick="window.open('backup.html', '_blank')" title="สำรองข้อมูล">
+                <button class="nav-item" onclick="window.open('./admin/#/backup', '_blank')" title="สำรองข้อมูล">
                     <i class="fa-solid fa-database"></i><span>สำรองข้อมูล</span>
                 </button>
             </div>
