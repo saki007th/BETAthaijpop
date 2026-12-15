@@ -1,0 +1,68 @@
+﻿rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == "sashikiwa@gmail.com" ||
+        request.auth.token.email == "panupong.bb27115@gmail.com"
+      );
+    }
+
+    match /songs/{songId} {
+      allow read: if true;
+
+      // Public counter updates from listener clients.
+      allow update: if isSignedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['plays', 'seconds'])
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['plays'])
+          || (
+            request.resource.data.plays is int
+            && (
+              (resource.data.plays is int && request.resource.data.plays == resource.data.plays + 1)
+              || (!(resource.data.plays is int) && request.resource.data.plays == 1)
+            )
+          )
+        )
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['seconds'])
+          || (
+            request.resource.data.seconds is int
+            && request.resource.data.seconds >= 0
+            && (
+              (resource.data.seconds is int && request.resource.data.seconds >= resource.data.seconds)
+              || (!(resource.data.seconds is int) && request.resource.data.seconds >= 0)
+            )
+          )
+        );
+
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin();
+    }
+
+    match /settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /userData/{uid} {
+      allow read, write: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /songHistory/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    // Legacy/optional collection from older karaoke experiments.
+    // Kept explicit so future cleanup is intentional.
+    match /karaoke_syncs/{songId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}
