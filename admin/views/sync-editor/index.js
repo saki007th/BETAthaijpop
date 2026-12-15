@@ -85,6 +85,9 @@ export async function renderSyncEditor(main, { songId }) {
   let playerReady = false;
   let pendingVideoId = null;
   let destroyed = false;
+  let currentTimeSec = 0;
+  let playing = false;
+  let tickTimer = null;
 
   function getTarget(s, idx) {
     if (idx >= 0 && s.covers && s.covers[idx]) return s.covers[idx];
@@ -127,6 +130,9 @@ export async function renderSyncEditor(main, { songId }) {
           </div>
         </div>
 
+        <div id="nowPlaying" class="row" style="gap:10px;margin-bottom:8px;">
+          <span class="small">ยังไม่มีเวลาซิงค์</span>
+        </div>
         <div class="preview" id="ytWrap" style="aspect-ratio:16/9;"><div id="ytPlayerAdmin"></div></div>
         <div class="small" style="margin-top:8px;">คีย์ลัด: <kbd>Space</kbd> จับเวลา/ถัดไป, <kbd>↑</kbd>/<kbd>←</kbd>/<kbd>Backspace</kbd> ย้อน, <kbd>↓</kbd>/<kbd>→</kbd> ถัดไป, <kbd>Esc</kbd> หยุด/ไม่ทำอะไรพิเศษ (มีเตือนก่อนออกถ้าไม่บันทึก)</div>
 
@@ -278,7 +284,61 @@ export async function renderSyncEditor(main, { songId }) {
 
   function getCurrentTimeSafe() {
     if (!player || typeof player.getCurrentTime !== 'function') return null;
-    try { return player.getCurrentTime(); } catch { return null; }
+    try {
+      const t = player.getCurrentTime();
+      if (Number.isFinite(t)) currentTimeSec = Math.max(0, t);
+      return currentTimeSec;
+    } catch { return null; }
+  }
+
+  function getPlaybackTime() {
+    const t = getCurrentTimeSafe();
+    if (t == null) return currentTimeSec;
+    return Math.max(0, t - (getOffsetMs() / 1000));
+  }
+
+  function computePlayingIndex() {
+    if (!sync.timestamps.length) return -1;
+    const t = getPlaybackTime();
+    let idx = -1;
+    for (let i = 0; i < sync.timestamps.length; i++) {
+      const s = sync.timestamps[i];
+      if (typeof s !== 'number' || !Number.isFinite(s)) continue;
+      const end = (typeof sync.overlapEnds[i] === 'number' && sync.overlapEnds[i] > s)
+        ? sync.overlapEnds[i]
+        : (sync.timestamps[i + 1] ?? Infinity);
+      if (t >= s && (t < end || i === sync.timestamps.length - 1)) idx = i;
+      else if (t < s) break;
+    }
+    return idx;
+  }
+
+  function fmtTime(t) {
+    if (!Number.isFinite(t)) return '--:--';
+    const m = Math.floor(t / 60);
+    const s = Math.floor(t % 60);
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  function updateNowPlaying() {
+    if (destroyed) return;
+    const t = getPlaybackTime();
+    const idx = computePlayingIndex();
+    const bar = main.querySelector('#nowPlaying');
+    if (!bar) return;
+    const label = idx >= 0
+      ? `ท่อน ${idx + 1}/${blocks.length}: ${lineLabel(idx)}`
+      : (sync.timestamps.some(x => typeof x === 'number') ? 'ก่อนท่อนแรก' : 'ยังไม่มีเวลาซิงค์');
+    bar.innerHTML = `
+      <span class="badge">${escapeHtml(label)}</span>
+      <span class="small">${fmtTime(t)}</span>
+      ${idx >= 0 ? `<span class="small">เริ่ม ${fmtTime(sync.timestamps[idx])}</span>` : ''}
+    `;
+    if (idx >= 0 && idx !== currentIndex && playing) {
+      currentIndex = idx;
+      renderLines();
+      scrollCurrentIntoView();
+    }
   }
 
   function captureCurrent() {
@@ -367,6 +427,7 @@ export async function renderSyncEditor(main, { songId }) {
     currentIndex = Math.min(currentIndex, blocks.length - 1);
     if (currentIndex < -1) currentIndex = -1;
     renderLines();
+    updateNowPlaying();
     main.querySelector('#blockCount').textContent = String(blocks.length);
   }
 
@@ -390,7 +451,14 @@ export async function renderSyncEditor(main, { songId }) {
       videoId: id || '',
       playerVars: { playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin },
       events: {
-        onReady: () => { playerReady = true; if (pendingVideoId) { player.cueVideoById(pendingVideoId); pendingVideoId = null; } },
+        onReady: () => {
+          playerReady = true;
+          if (pendingVideoId) { player.cueVideoById(pendingVideoId); pendingVideoId = null; }
+        },
+        onStateChange: (e) => {
+          playing = e.data === YT.PlayerState.PLAYING;
+          updateNowPlaying();
+        }
       }
     });
   }
@@ -402,6 +470,7 @@ export async function renderSyncEditor(main, { songId }) {
     coverIndex = Number(versionSelect.value);
     loadTargetToState();
     loadVideoForCurrentTarget();
+    updateNowPlaying();
     setDirty(false);
     status('');
   };
@@ -469,12 +538,15 @@ export async function renderSyncEditor(main, { songId }) {
   setDirty(false);
   await initPlayer();
   renderLines();
+  updateNowPlaying();
+  tickTimer = setInterval(() => { if (!destroyed) updateNowPlaying(); }, 250);
 
   // cleanup when main is replaced (simple observer)
   const obs = new MutationObserver(() => {
     if (!document.body.contains(main) || main.dataset.unmounted === '1') {
       destroyed = true;
       clearTimeout(autosaveTimer);
+      clearInterval(tickTimer);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('beforeunload', beforeUnload);
       window.removeEventListener('hashchange', onHashChange);
