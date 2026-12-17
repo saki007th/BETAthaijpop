@@ -134,12 +134,12 @@ export async function renderSyncEditor(main, { songId }) {
           <span class="small">ยังไม่มีเวลาซิงค์</span>
         </div>
         <div class="preview" id="ytWrap" style="aspect-ratio:16/9;"><div id="ytPlayerAdmin"></div></div>
-        <div class="small" style="margin-top:8px;">คีย์ลัด: <kbd>Space</kbd> จับเวลา/ถัดไป, <kbd>↑</kbd>/<kbd>←</kbd>/<kbd>Backspace</kbd> ย้อน, <kbd>↓</kbd>/<kbd>→</kbd> ถัดไป, <kbd>Esc</kbd> หยุด/ไม่ทำอะไรพิเศษ (มีเตือนก่อนออกถ้าไม่บันทึก)</div>
+        <div class="small" style="margin-top:8px;">แบบเดียวกับระบบเก่า: <kbd>Space</kbd>/<kbd>→</kbd>/<kbd>↓</kbd> = ไปท่อนถัดไปแล้วจับเวลาท่อนนั้น + บันทึกทันที, <kbd>←</kbd>/<kbd>↑</kbd>/<kbd>Backspace</kbd> = ล้างเวลาท่อนปัจจุบัน + ย้อน</div>
 
         <div class="row" style="margin-top:12px;">
           <button class="btn" id="btnPrev" type="button">ย้อน</button>
           <button class="btn primary" id="btnCapture" type="button">จับเวลา (Space)</button>
-          <button class="btn" id="btnNext" type="button">ถัดไป</button>
+          <button class="btn" id="btnNext" type="button">ถัดไป + จับเวลา</button>
           <button class="btn" id="btnPlayPause" type="button">เล่น/พัก</button>
           <button class="btn" id="btnSeekBack" type="button">-2วิ</button>
           <button class="btn" id="btnSeekFwd" type="button">+2วิ</button>
@@ -443,38 +443,45 @@ export async function renderSyncEditor(main, { songId }) {
     });
   }
 
+  function saveNow() {
+    clearTimeout(autosaveTimer);
+    doSave(true).catch(err => {
+      console.error('sync save failed', err);
+      status('บันทึกไม่สำเร็จ: ' + (err?.message || err), 'err');
+    });
+  }
+
+  // แบบเดียวกับระบบเก่า (window.nextLyric): เลื่อนไปท่อนถัดไปก่อน แล้วจับเวลาใส่ท่อนนั้น + บันทึกทันที
   function captureCurrent() {
-    if (currentIndex < 0) currentIndex = 0;
-    if (currentIndex >= blocks.length) return;
+    if (!blocks.length) return;
+    const next = currentIndex + 1;
+    if (next >= blocks.length) { status('ถึงท่อนสุดท้ายแล้ว', 'err'); return; }
     const t = getCurrentTimeSafe();
     if (t == null) { status('ยังอ่านเวลาจาก YouTube ไม่ได้', 'err'); return; }
+    currentIndex = next;
     const adjusted = Math.max(0, t - (getOffsetMs()/1000));
     sync.timestamps[currentIndex] = clampTime(adjusted);
-    // if overlap end before start, clear
     if (sync.overlapEnds[currentIndex] != null && sync.overlapEnds[currentIndex] <= sync.timestamps[currentIndex]) {
       sync.overlapEnds[currentIndex] = null;
     }
-    markDirtyAndSchedule();
-    if (currentIndex < blocks.length - 1) currentIndex++;
     renderLines(); scrollCurrentIntoView();
+    saveNow();
   }
 
+  // แบบเดียวกับระบบเก่า (window.prevLyric): ล้างเวลาท่อนปัจจุบัน + บันทึก แล้วถอยหลัง
   function prevLine() {
-    if (currentIndex > 0) {
-      // if current has timestamp, clear it first (mimic old behavior lightly) else move
-      // but safer: just move back and clear previous timestamp
-      currentIndex--;
+    if (currentIndex >= 0) {
       sync.timestamps[currentIndex] = null;
       sync.overlapEnds[currentIndex] = null;
-      markDirtyAndSchedule();
+      renderLines();
+      saveNow();
+      currentIndex--;
       renderLines(); scrollCurrentIntoView();
     } else {
       currentIndex = 0; renderLines();
     }
   }
-  function nextLine() {
-    if (currentIndex < blocks.length - 1) { currentIndex++; renderLines(); scrollCurrentIntoView(); }
-  }
+  function nextLine() { captureCurrent(); }
 
   let saveInFlight = false;
   let saveQueued = false;
