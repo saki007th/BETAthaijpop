@@ -458,50 +458,75 @@ export async function renderSyncEditor(main, { songId }) {
     if (currentIndex < blocks.length - 1) { currentIndex++; renderLines(); scrollCurrentIntoView(); }
   }
 
+  let saveInFlight = false;
+  let saveQueued = false;
   async function doSave(isAuto=false) {
     if (destroyed) return;
-    // refresh song from server? no, we keep local edited sync/lyrics only for sync arrays. But we should preserve latest lyrics/title from song state.
-    ensureSyncLength();
-    const normalized = normalizeSyncArrays(blocks.length, sync.timestamps, sync.singers, sync.overlapEnds);
-    sync = normalized;
+    if (saveInFlight) { saveQueued = true; return; }
+    saveInFlight = true;
+    try {
+      // refresh song from server? no, we keep local edited sync/lyrics only for sync arrays. But we should preserve latest lyrics/title from song state.
+      ensureSyncLength();
+      const normalized = normalizeSyncArrays(blocks.length, sync.timestamps, sync.singers, sync.overlapEnds);
+      sync = normalized;
 
-    // warn if mismatch impossible here since normalized, but keep safety
-    const warn = main.querySelector('#lenWarn');
-    warn.style.display = 'none'; warn.textContent = '';
+      // warn if mismatch impossible here since normalized, but keep safety
+      const warn = main.querySelector('#lenWarn');
+      warn.style.display = 'none'; warn.textContent = '';
 
-    const targetIsCover = coverIndex >= 0;
-    let payload;
-    if (targetIsCover) {
-      const covers = Array.isArray(song.covers) ? JSON.parse(JSON.stringify(song.covers)) : [];
-      if (!covers[coverIndex]) { status('ไม่พบ cover ที่เลือก', 'err'); return; }
-      covers[coverIndex] = {
-        ...covers[coverIndex],
-        timestamps: sync.timestamps,
-        singers: sync.singers,
-        overlapEnds: sync.overlapEnds
-      };
-      payload = { covers: stripUndefinedDeep(covers) };
-    } else {
-      payload = {
-        timestamps: sync.timestamps,
-        singers: sync.singers,
-        overlapEnds: sync.overlapEnds
-      };
+      const targetIsCover = coverIndex >= 0;
+      let payload;
+      if (targetIsCover) {
+        const covers = Array.isArray(song.covers) ? JSON.parse(JSON.stringify(song.covers)) : [];
+        if (!covers[coverIndex]) { status('ไม่พบ cover ที่เลือก', 'err'); return; }
+        covers[coverIndex] = {
+          ...covers[coverIndex],
+          timestamps: sync.timestamps,
+          singers: sync.singers,
+          overlapEnds: sync.overlapEnds
+        };
+        payload = { covers: stripUndefinedDeep(covers) };
+      } else {
+        payload = {
+          timestamps: sync.timestamps,
+          singers: sync.singers,
+          overlapEnds: sync.overlapEnds
+        };
+      }
+
+      // final undefined filter
+      payload = stripUndefinedDeep(payload);
+      status(isAuto ? 'กำลังบันทึกอัตโนมัติ...' : 'กำลังบันทึก...', '');
+      const res = await updateSong(songId, {
+        ...song,
+        ...payload,
+        lyrics: song.lyrics,
+        covers: payload.covers ?? song.covers,
+        timestamps: payload.timestamps ?? song.timestamps,
+        singers: payload.singers ?? song.singers,
+        overlapEnds: payload.overlapEnds ?? song.overlapEnds
+      });
+      if (!res.ok) {
+        status('บันทึกไม่สำเร็จ: ' + (res.errors||[]).join(', '), 'err');
+        return;
+      }
+      // update local song snapshot
+      if (targetIsCover) song.covers = payload.covers;
+      else { song.timestamps = payload.timestamps; song.singers = payload.singers; song.overlapEnds = payload.overlapEnds; }
+      song.lyrics = serializeBlocks();
+      setDirty(false);
+      status(isAuto ? 'บันทึกอัตโนมัติแล้ว' : 'บันทึกแล้ว', 'ok');
+    } catch (e) {
+      console.error('sync save failed', e);
+      const code = e?.code ? ` (${e.code})` : '';
+      status('บันทึกไม่สำเร็จ: ' + (e?.message || e) + code, 'err');
+    } finally {
+      saveInFlight = false;
+      if (saveQueued && !destroyed) {
+        saveQueued = false;
+        doSave(true).catch(console.error);
+      }
     }
-
-    // final undefined filter
-    payload = stripUndefinedDeep(payload);
-    status(isAuto ? 'กำลังบันทึกอัตโนมัติ...' : 'กำลังบันทึก...', '');
-    const res = await updateSong(songId, { ...song, ...payload, lyrics: song.lyrics, covers: payload.covers ?? song.covers, timestamps: payload.timestamps ?? song.timestamps, singers: payload.singers ?? song.singers, overlapEnds: payload.overlapEnds ?? song.overlapEnds });
-    if (!res.ok) {
-      status('บันทึกไม่สำเร็จ: ' + (res.errors||[]).join(', '), 'err');
-      return;
-    }
-    // update local song snapshot
-    if (targetIsCover) song.covers = payload.covers;
-    else { song.timestamps = payload.timestamps; song.singers = payload.singers; song.overlapEnds = payload.overlapEnds; }
-    setDirty(false);
-    status(isAuto ? 'บันทึกอัตโนมัติแล้ว' : 'บันทึกแล้ว', 'ok');
   }
 
   function loadTargetToState() {
