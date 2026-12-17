@@ -497,6 +497,8 @@ export async function renderSyncEditor(main, { songId }) {
       // final undefined filter
       payload = stripUndefinedDeep(payload);
       status(isAuto ? 'กำลังบันทึกอัตโนมัติ...' : 'กำลังบันทึก...', '');
+      // ใช้แบบเดียวกับระบบซิงค์เก่า: อัปเดตเฉพาะเอกสาร songs โดยไม่เขียน songHistory
+      // (กันติด permission ของ collection songHistory ที่อาจยังไม่ได้ deploy rules)
       const res = await updateSong(songId, {
         ...song,
         ...payload,
@@ -505,7 +507,7 @@ export async function renderSyncEditor(main, { songId }) {
         timestamps: payload.timestamps ?? song.timestamps,
         singers: payload.singers ?? song.singers,
         overlapEnds: payload.overlapEnds ?? song.overlapEnds
-      });
+      }, { skipHistory: true });
       if (!res.ok) {
         status('บันทึกไม่สำเร็จ: ' + (res.errors||[]).join(', '), 'err');
         return;
