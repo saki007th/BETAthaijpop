@@ -247,6 +247,39 @@ export async function renderSyncEditor(main, { songId }) {
     if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
   }
 
+  // เหมือน js/player.js เดิม: หาเวลาเริ่มของท่อนถัดไปที่มีข้อมูล
+  function nextTimestampAt(ts, index) {
+    if (!Array.isArray(ts)) return null;
+    for (let j = index + 1; j < ts.length; j++) {
+      if (ts[j] != null) return ts[j];
+    }
+    return null;
+  }
+
+  function setOverlapEnd(i, value) {
+    sync.overlapEnds[i] = (typeof value === 'number' && Number.isFinite(value)) ? clampTime(value) : null;
+    saveNow(); // แบบเดิม: บันทึกทุกครั้งที่ตั้ง/ล้าง overlap
+  }
+
+  function updateOverlapHint(i) {
+    const hint = main.querySelector(`[data-overlap-hint="${i}"]`);
+    if (!hint) return;
+    const end = sync.overlapEnds[i];
+    const nextStart = nextTimestampAt(sync.timestamps, i);
+    if (typeof end === 'number' && Number.isFinite(end) && typeof nextStart === 'number') {
+      const diff = end - nextStart;
+      hint.textContent = diff > 0.05
+        ? `ทับท่อนถัดไป +${diff.toFixed(1)} วิ`
+        : `จบก่อนท่อนถัดไป ${Math.abs(diff).toFixed(1)} วิ`;
+      hint.style.color = diff > 0.05 ? '#ff9f0a' : 'var(--muted)';
+    } else if (typeof end === 'number' && Number.isFinite(end)) {
+      hint.textContent = 'กำหนดเวลาจบเอง';
+      hint.style.color = 'var(--muted)';
+    } else {
+      hint.textContent = '';
+    }
+  }
+
   function renderLines() {
     const singerNames = selectedSingerNames();
     const list = main.querySelector('#linesList');
@@ -285,8 +318,15 @@ export async function renderSyncEditor(main, { songId }) {
               <input type="text" data-singer="${i}" value="${escapeHtml(s)}" placeholder="เช่น Miku" list="singerNamesDatalist" style="flex:1;">
               <span title="สี" style="width:18px;height:18px;border-radius:50%;background:${escapeHtml(color || '#555')};display:inline-block;border:1px solid var(--line);"></span>
             </div>
-            <label class="small" style="margin:8px 0 4px;">จบท่อน (overlap, วินาที) — เว้นว่างได้</label>
-            <input type="number" step="0.1" min="0" data-overlap="${i}" value="${oe == null ? '' : Number(oe).toFixed(1)}" placeholder="ปล่อยว่าง = จบที่ท่อนถัดไป">
+            <label class="row small" style="margin:8px 0 4px;align-items:center;gap:6px;">
+              <input type="checkbox" data-overlap-enabled="${i}" ${oe == null ? '' : 'checked'} style="width:auto;">
+              ท่อนนี้ร้องเยื้องกับท่อนถัดไป
+            </label>
+            <div class="row" style="gap:6px;">
+              <input type="number" step="0.1" min="0" data-overlap="${i}" value="${oe == null ? '' : Number(oe).toFixed(1)}" ${oe == null ? 'disabled' : ''} placeholder="เวลาจบ (วินาที)">
+              <button class="btn" type="button" data-overlap-now="${i}" ${oe == null ? 'disabled' : ''}>ใช้เวลาปัจจุบัน</button>
+            </div>
+            <div class="small" data-overlap-hint="${i}" style="margin-top:2px;color:var(--muted);"></div>
           </div>
         </div>
       </div>`;
@@ -319,12 +359,67 @@ export async function renderSyncEditor(main, { songId }) {
       markDirtyAndSchedule();
       renderLines();
     });
+    list.querySelectorAll('[data-overlap-enabled]').forEach(chk => chk.onchange = () => {
+      const i = Number(chk.dataset.overlapEnabled);
+      const start = sync.timestamps[i];
+      if (chk.checked && (start == null || !Number.isFinite(start))) {
+        chk.checked = false;
+        alert('ต้องมีเวลาเริ่มท่อนนี้ก่อน จึงจะกำหนดเวลาจบได้');
+        return;
+      }
+      const endInput = list.querySelector(`[data-overlap="${i}"]`);
+      const nowBtn = list.querySelector(`[data-overlap-now="${i}"]`);
+      if (chk.checked) {
+        const nextStart = nextTimestampAt(sync.timestamps, i);
+        const defaultEnd = nextStart != null ? nextStart + 1 : start + 3;
+        const val = Math.max(start + 0.1, defaultEnd);
+        if (endInput) { endInput.disabled = false; endInput.value = val.toFixed(1); }
+        if (nowBtn) nowBtn.disabled = false;
+        setOverlapEnd(i, val);
+      } else {
+        if (endInput) { endInput.value = ''; endInput.disabled = true; }
+        if (nowBtn) nowBtn.disabled = true;
+        setOverlapEnd(i, null);
+      }
+      updateOverlapHint(i);
+    });
     list.querySelectorAll('[data-overlap]').forEach(inp => inp.onchange = () => {
       const i = Number(inp.dataset.overlap);
-      const v = inp.value.trim();
-      sync.overlapEnds[i] = v === '' ? null : clampTime(v);
-      markDirtyAndSchedule();
-      renderLines();
+      const val = parseFloat(inp.value);
+      const start = sync.timestamps[i];
+      if (!Number.isFinite(val) || start == null || val <= start) {
+        const prevVal = sync.overlapEnds[i];
+        if (prevVal != null && Number.isFinite(prevVal)) inp.value = Number(prevVal).toFixed(1);
+        else {
+          inp.value = '';
+          inp.disabled = true;
+          const chk = list.querySelector(`[data-overlap-enabled="${i}"]`);
+          if (chk) chk.checked = false;
+          const nb = list.querySelector(`[data-overlap-now="${i}"]`);
+          if (nb) nb.disabled = true;
+        }
+        alert('เวลาจบต้องมากกว่าเวลาเริ่มของท่อนนี้');
+        updateOverlapHint(i);
+        return;
+      }
+      const chk = list.querySelector(`[data-overlap-enabled="${i}"]`);
+      if (chk) chk.checked = true;
+      setOverlapEnd(i, val);
+      updateOverlapHint(i);
+    });
+    list.querySelectorAll('[data-overlap-now]').forEach(btn => btn.onclick = () => {
+      const i = Number(btn.dataset.overlapNow);
+      const now = getPlaybackTime();
+      const start = sync.timestamps[i];
+      if (now == null) { alert('ยังอ่านเวลาจากเครื่องเล่นไม่ได้'); return; }
+      if (start == null || now <= start) { alert('เวลาปัจจุบันยังไม่ถึงเวลาเริ่มท่อนนี้'); return; }
+      const chk = list.querySelector(`[data-overlap-enabled="${i}"]`);
+      if (chk) chk.checked = true;
+      const endInput = list.querySelector(`[data-overlap="${i}"]`);
+      if (endInput) { endInput.disabled = false; endInput.value = now.toFixed(1); }
+      btn.disabled = false;
+      setOverlapEnd(i, now);
+      updateOverlapHint(i);
     });
     list.querySelectorAll('[data-lyrics]').forEach(ta => {
       ta.oninput = () => {
@@ -343,6 +438,7 @@ export async function renderSyncEditor(main, { songId }) {
       if (text === null) return;
       insertBlock(Number(btn.dataset.addAfter), text.replace(/\r\n/g,'\n').replace(/\r/g,'\n'));
     });
+    blocks.forEach((_, i) => updateOverlapHint(i));
     updateNowPlaying();
   }
 
