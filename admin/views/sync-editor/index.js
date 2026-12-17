@@ -301,8 +301,10 @@ export async function renderSyncEditor(main, { songId }) {
       el.addEventListener('click', (e) => {
         if (e.target.closest('input,textarea,select,button,details,summary,a')) return;
         currentIndex = Number(el.getAttribute('data-i'));
+        const seeked = seekToBlock(currentIndex);
         renderLines();
         scrollCurrentIntoView();
+        if (!seeked && sync.timestamps[currentIndex] == null) status('ท่อนนี้ยังไม่มีเวลาซิงค์', '');
       });
     });
     list.querySelectorAll('[data-time]').forEach(inp => inp.onchange = () => {
@@ -342,6 +344,22 @@ export async function renderSyncEditor(main, { songId }) {
       insertBlock(Number(btn.dataset.addAfter), text.replace(/\r\n/g,'\n').replace(/\r/g,'\n'));
     });
     updateNowPlaying();
+  }
+
+  function seekToBlock(i) {
+    const t = sync.timestamps[i];
+    if (typeof t !== 'number' || !Number.isFinite(t)) return false;
+    if (!player || typeof player.seekTo !== 'function') return false;
+    // timestamps ในระบบเป็นเวลาหลังหัก offset จึงบวกกลับก่อนสั่ง YouTube
+    const raw = Math.max(0, t + (getOffsetMs() / 1000));
+    try {
+      player.seekTo(raw, true);
+      updateNowPlaying();
+      return true;
+    } catch (e) {
+      console.error('seek to block failed', e);
+      return false;
+    }
   }
 
   function scrollCurrentIntoView() {
