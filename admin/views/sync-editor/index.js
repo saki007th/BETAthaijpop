@@ -261,7 +261,11 @@ export async function renderSyncEditor(main, { songId }) {
         <div class="row spread" style="align-items:flex-start;">
           <div style="flex:1;min-width:0;">
             <div class="row spread" style="margin-bottom:4px;">
-              <div class="small" style="color:${isCurrent?'#9fd0ff':'var(--muted)'};">#${i+1}</div>
+              <div class="row" style="gap:6px;">
+                <div class="small" style="color:${isCurrent?'#9fd0ff':'var(--muted)'};">#${i+1}</div>
+                <span data-playing-tag class="badge" style="display:none;background:rgba(52,199,89,.15);color:#7ee28f;border:1px solid rgba(52,199,89,.35);">กำลังเล่น</span>
+                ${isCurrent ? '<span class="badge" style="background:rgba(10,132,255,.15);color:#9fd0ff;border:1px solid rgba(10,132,255,.35);">เลือกไว้เพื่อจับเวลา</span>' : ''}
+              </div>
               <div class="row" style="gap:4px;">
                 <button class="btn" type="button" data-move="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''} title="เลื่อนท่อนขึ้น">↑</button>
                 <button class="btn" type="button" data-move="${i}" data-dir="1" ${i === blocks.length - 1 ? 'disabled' : ''} title="เลื่อนท่อนลง">↓</button>
@@ -337,6 +341,7 @@ export async function renderSyncEditor(main, { songId }) {
       if (text === null) return;
       insertBlock(Number(btn.dataset.addAfter), text.replace(/\r\n/g,'\n').replace(/\r/g,'\n'));
     });
+    updateNowPlaying();
   }
 
   function scrollCurrentIntoView() {
@@ -399,25 +404,25 @@ export async function renderSyncEditor(main, { songId }) {
     const t = getPlaybackTime();
     const idx = computePlayingIndex();
     const bar = main.querySelector('#nowPlaying');
-    if (!bar) return;
-    const label = idx >= 0
-      ? `ท่อน ${idx + 1}/${blocks.length}: ${lineLabel(idx)}`
-      : (sync.timestamps.some(x => typeof x === 'number') ? 'ก่อนท่อนแรก' : 'ยังไม่มีเวลาซิงค์');
-    bar.innerHTML = `
-      <span class="badge">${escapeHtml(label)}</span>
-      <span class="small">${fmtTime(t)}</span>
-      ${idx >= 0 ? `<span class="small">เริ่ม ${fmtTime(sync.timestamps[idx])}</span>` : ''}
-    `;
-    if (idx >= 0 && idx !== currentIndex && playing) {
-      const ae = document.activeElement;
-      const typing = ae && main.contains(ae) &&
-        (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable);
-      if (!typing) {
-        currentIndex = idx;
-        renderLines();
-        scrollCurrentIntoView();
-      }
+    if (bar) {
+      const label = idx >= 0
+        ? `กำลังเล่น: ท่อน ${idx + 1}/${blocks.length} — ${lineLabel(idx)}`
+        : (sync.timestamps.some(x => typeof x === 'number') ? 'กำลังเล่น: ก่อนท่อนแรก' : 'ยังไม่มีเวลาซิงค์');
+      bar.innerHTML = `
+        <span class="badge">${escapeHtml(label)}</span>
+        <span class="small">เวลา ${fmtTime(t)}</span>
+        ${idx >= 0 && typeof sync.timestamps[idx] === 'number' ? `<span class="small">เริ่ม ${fmtTime(sync.timestamps[idx])}</span>` : ''}
+        <span class="small" style="margin-left:auto;color:var(--muted);">ท่อนที่เลือกเพื่อจับเวลา: #${currentIndex >= 0 ? currentIndex + 1 : '-'}</span>
+      `;
     }
+    // แสดง marker ท่อนที่กำลังเล่น โดยไม่ขยับ currentIndex (ตัวเลือกสำหรับจับเวลา)
+    main.querySelectorAll('.sync-line').forEach(el => {
+      const i = Number(el.dataset.i);
+      const isP = i === idx;
+      el.style.boxShadow = isP ? 'inset 4px 0 0 #34c759' : '';
+      const tag = el.querySelector('[data-playing-tag]');
+      if (tag) tag.style.display = isP ? 'inline-flex' : 'none';
+    });
   }
 
   function captureCurrent() {
