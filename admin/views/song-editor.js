@@ -1,4 +1,5 @@
-import { getSong, createSong, updateSong } from "../services/songs.js";
+import { getSong, createSong, updateSong, listSongs } from "../services/songs.js";
+import { getSingerColors } from "../services/settings.js";
 import { escapeHtml, youtubeId } from "../services/common.js";
 import { parseLyrics } from "../../shared/lyrics.js";
 
@@ -6,13 +7,30 @@ function emptyCover() {
   return { coverId: 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2,7), coverArtist: '', audioPath: '', timestamps: null, singers: null, overlapEnds: [] };
 }
 
+function collectArtistNames(songs, colors) {
+  const set = new Set();
+  (songs || []).forEach(s => {
+    String(s.artist || '').split(',').forEach(x => { const t = x.trim(); if (t) set.add(t); });
+    (s.covers || []).forEach(c => { const t = String(c.coverArtist || '').trim(); if (t) set.add(t); });
+    (s.singers || []).forEach(sg => String(sg || '').split(',').forEach(x => { const t = x.trim(); if (t) set.add(t); }));
+    (s.covers || []).forEach(c => (c.singers || []).forEach(sg => String(sg || '').split(',').forEach(x => { const t = x.trim(); if (t) set.add(t); })));
+  });
+  Object.keys(colors || {}).forEach(n => { const t = String(n || '').trim(); if (t) set.add(t); });
+  return Array.from(set).sort((a, b) => a.localeCompare(b, 'th'));
+}
+
 export async function renderSongEditor(main, { mode, songId }) {
   const isEdit = mode === 'edit';
-  let song = isEdit ? await getSong(songId) : null;
+  let [song, songs, singerColors] = await Promise.all([
+    isEdit ? getSong(songId) : Promise.resolve(null),
+    listSongs().catch(() => []),
+    getSingerColors().catch(() => ({}))
+  ]);
   if (isEdit && !song) {
     main.innerHTML = `<div class="card"><div class="status err">ไม่พบเพลงนี้</div><a class="btn" href="#/songs">กลับ</a></div>`;
     return;
   }
+  const artistNames = collectArtistNames(songs, singerColors);
 
   const draft = {
     title: song?.title || '',
@@ -40,7 +58,9 @@ export async function renderSongEditor(main, { mode, songId }) {
         <label>ชื่อเพลง *</label>
         <input id="fTitle" type="text" value="${escapeHtml(draft.title)}">
         <label>ศิลปิน</label>
-        <input id="fArtist" type="text" value="${escapeHtml(draft.artist)}">
+        <input id="fArtist" type="text" list="artistNamesDatalist" value="${escapeHtml(draft.artist)}" placeholder="เช่น Miku, Rin">
+        <datalist id="artistNamesDatalist">${artistNames.map(n => `<option value="${escapeHtml(n)}"></option>`).join('')}</datalist>
+        <div class="small">เลือกจากรายชื่อที่มีในระบบได้ หรือพิมพ์ชื่อใหม่เอง (หลายคนคั่นด้วย ,)</div>
         <label>ลิงก์ YouTube *</label>
         <input id="fAudio" type="url" value="${escapeHtml(draft.audioPath)}" placeholder="https://www.youtube.com/watch?v=...">
         <label style="display:flex;gap:8px;align-items:center;margin-top:12px;">
@@ -95,7 +115,7 @@ export async function renderSongEditor(main, { mode, songId }) {
       <div style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px;">
         <div class="row spread"><b>Cover #${i+1}</b><button class="btn danger" data-rm-cover="${i}" type="button">ลบ</button></div>
         <label>ชื่อคนร้อง/เวอร์ชัน</label>
-        <input type="text" data-cover-artist="${i}" value="${escapeHtml(c.coverArtist||'')}">
+        <input type="text" data-cover-artist="${i}" list="artistNamesDatalist" value="${escapeHtml(c.coverArtist||'')}">
         <label>ลิงก์ YouTube</label>
         <input type="url" data-cover-audio="${i}" value="${escapeHtml(c.audioPath||'')}">
       </div>`).join('');
