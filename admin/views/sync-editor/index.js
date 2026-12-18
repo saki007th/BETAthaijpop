@@ -69,44 +69,11 @@ function loadYouTubeApi() {
 export async function renderSyncEditor(main, { songId }) {
   let song = await getSong(songId);
   if (!song) {
-    main.innerHTML = `<div class="card"><div class="status err">ไม่พบเพลง</div><a class="btn" href="#/songs">กลับ</a></div>`;
-    return;
-  }
-  const singerColors = await loadSingerColors();
-
-  let coverIndex = -1; // -1 = original
-  let blocks = parseLyrics(song.lyrics || '');
-  let currentIndex = -1;
-  let activeTarget = getTarget(song, coverIndex);
-  let sync = normalizeSyncArrays(blocks.length, activeTarget.timestamps, activeTarget.singers, activeTarget.overlapEnds);
-  let dirty = false;
-  let autosaveTimer = null;
-  let player = null;
-  let playerReady = false;
-  let pendingVideoId = null;
-  let destroyed = false;
-  let currentTimeSec = 0;
-  let playing = false;
-  let tickTimer = null;
-
-  function getTarget(s, idx) {
-    if (idx >= 0 && s.covers && s.covers[idx]) return s.covers[idx];
-    return s;
-  }
-  function getAudioPath(s, idx) {
-    if (idx >= 0 && s.covers && s.covers[idx] && s.covers[idx].audioPath) return s.covers[idx].audioPath;
-    return s.audioPath;
-  }
-  function setDirty(v) { dirty = v; const el = main.querySelector('#dirtyState'); if (el) el.textContent = v ? 'มีการแก้ไขยังไม่บันทึก' : 'บันทึกแล้ว'; if (el) el.className = 'small ' + (v ? 'status err' : 'status ok'); }
-  function status(msg, cls='') { const el = main.querySelector('#saveStatus'); if (el) { el.className = 'status ' + cls; el.textContent = msg; } }
-  function getOffsetMs() { return parseInt(localStorage.getItem(OFFSET_KEY) || '0', 10) || 0; }
-  function setOffsetMs(ms) { localStorage.setItem(OFFSET_KEY, String(Math.max(0, Math.round(ms)))); const inp = main.querySelector('#offsetMs'); if (inp) inp.value = String(getOffsetMs()); }
-
-  main.innerHTML = `
+    main.innerHTML = `
     <div class="topbar">
       <div>
-        <h1>ซิงค์เนื้อเพลง</h1>
-        <div class="muted">${escapeHtml(song.title || songId)} ${song.artist ? '— ' + escapeHtml(song.artist) : ''}</div>
+        <h1>ซิงค์เพลง</h1>
+        <div class="muted">${escapeHtml(song.title || songId)} ${song.artist ? '• ' + escapeHtml(song.artist) : ''}</div>
       </div>
       <div class="row">
         <a class="btn" href="#/songs/${encodeURIComponent(songId)}">แก้ไขเพลง</a>
@@ -114,12 +81,12 @@ export async function renderSyncEditor(main, { songId }) {
       </div>
     </div>
 
-    <div class="grid cols-2">
-      <div class="card">
-        <div class="row spread" style="margin-bottom:10px;">
-          <div>
+    <div class="sync-layout">
+      <div class="card sync-player">
+        <div class="row spread" style="margin-bottom:10px;align-items:flex-end;">
+          <div style="flex:1;min-width:180px;">
             <label style="margin:0 0 6px 0;">เวอร์ชันที่ซิงค์</label>
-            <select id="versionSelect" style="min-width:220px;"></select>
+            <select id="versionSelect"></select>
           </div>
           <div>
             <label style="margin:0 0 6px 0;">Audio offset (ms)</label>
@@ -130,45 +97,54 @@ export async function renderSyncEditor(main, { songId }) {
           </div>
         </div>
 
-        <div id="nowPlaying" class="row" style="gap:10px;margin-bottom:8px;">
+        <div id="nowPlaying" class="now-playing-bar">
           <span class="small">ยังไม่มีเวลาซิงค์</span>
         </div>
-        <div class="preview" id="ytWrap" style="aspect-ratio:16/9;"><div id="ytPlayerAdmin"></div></div>
-        <div class="small" style="margin-top:8px;">แบบเดียวกับระบบเก่า: <kbd>Space</kbd>/<kbd>→</kbd>/<kbd>↓</kbd> = ไปท่อนถัดไปแล้วจับเวลาท่อนนั้น + บันทึกทันที, <kbd>←</kbd>/<kbd>↑</kbd>/<kbd>Backspace</kbd> = ล้างเวลาท่อนปัจจุบัน + ย้อน</div>
+        <div class="sync-video" id="ytWrap"><div id="ytPlayerAdmin"></div></div>
 
-        <div class="row" style="margin-top:12px;">
-          <button class="btn" id="btnPrev" type="button">ย้อน</button>
-          <button class="btn primary" id="btnCapture" type="button">จับเวลา (Space)</button>
-          <button class="btn" id="btnNext" type="button">ถัดไป + จับเวลา</button>
+        <div class="sync-actions">
+          <button class="btn" id="btnPrev" type="button" title="ล้างเวลาท่อนปัจจุบัน แล้วย้อน">↶ ย้อน</button>
+          <button class="btn primary" id="btnCapture" type="button" title="Space: ไปท่อนถัดไปแล้วจับเวลา">● จับเวลา (Space)</button>
+          <button class="btn" id="btnNext" type="button" title="ไปท่อนถัดไปแล้วจับเวลา">ถัดไป + จับเวลา</button>
           <button class="btn" id="btnPlayPause" type="button">เล่น/พัก</button>
           <button class="btn" id="btnSeekBack" type="button">-2วิ</button>
           <button class="btn" id="btnSeekFwd" type="button">+2วิ</button>
         </div>
 
-        <hr class="sep">
-        <div class="row spread">
-          <div>
-            <div id="dirtyState" class="small">บันทึกแล้ว</div>
-            <div id="saveStatus" class="status"></div>
-          </div>
-          <div class="row">
-            <button class="btn danger" id="btnClearTimes" type="button">ล้างเวลาซิงค์</button>
-            <button class="btn primary" id="btnSave" type="button">บันทึก</button>
+        <div class="sync-status">
+          <div class="row spread">
+            <div>
+              <div id="dirtyState" class="state ok">บันทึกแล้ว</div>
+              <div id="saveStatus" class="small" style="margin-top:4px;"></div>
+            </div>
+            <div class="row">
+              <button class="btn danger sm" id="btnClearTimes" type="button">ล้างเวลาซิงค์</button>
+              <button class="btn primary" id="btnSave" type="button">บันทึก</button>
+            </div>
           </div>
         </div>
         <div class="notice" id="lenWarn" style="display:none;"></div>
+
+        <div class="legend">
+          <span class="badge selected">เลือกไว้เพื่อจับเวลา</span>
+          <span class="badge playing">กำลังเล่น</span>
+        </div>
+        <div class="sync-help">
+          <kbd>Space</kbd>/<kbd>→</kbd>/<kbd>↓</kbd> ไปท่อนถัดไป + จับเวลา + บันทึก
+          &nbsp;·&nbsp; <kbd>←</kbd>/<kbd>↑</kbd>/<kbd>Backspace</kbd> ล้างเวลาท่อนปัจจุบัน + ย้อน
+          &nbsp;·&nbsp; คลิกท่อนที่มีเวลาเพื่อกรอไปจุดนั้น
+        </div>
       </div>
 
       <div class="card">
-        <div class="row spread">
-          <h3 class="section-title" style="margin:0;">ท่อนเนื้อเพลง (<span id="blockCount">${blocks.length}</span> ท่อน)</h3>
-          <div class="small">คลิกท่อนเพื่อเลือก • แก้เวลา/นักร้องได้</div>
-        </div>
-        <div id="linesList" style="margin-top:10px; max-height:72vh; overflow:auto;"></div>
-        <div class="row" style="margin-top:10px;">
+        <div class="lines-head">
+          <div>
+            <h3 class="section-title" style="margin:0;">ท่อนเนื้อเพลง (<span id="blockCount">${blocks.length}</span> ท่อน)</h3>
+            <div class="small">แก้เนื้อเพลง/นักร้อง/เวลาได้ • ↑↓ เลื่อน • ลบ/เพิ่มท่อน (เวลาจะย้ายตาม)</div>
+          </div>
           <button class="btn" id="btnAddLine" type="button">+ เพิ่มท่อนท้ายสุด</button>
-          <span class="small">แต่ละท่อนแก้เนื้อเพลงได้ • ↑↓ เลื่อนลำดับ • ลบ/เพิ่มหลังท่อนได้ • เวลาซิงค์จะย้ายตามท่อนเสมอ</span>
         </div>
+        <div id="linesList" class="lines-list"></div>
       </div>
     </div>
   `;
@@ -290,43 +266,43 @@ export async function renderSyncEditor(main, { songId }) {
       const isCurrent = i === currentIndex;
       const color = singerColors[s] || (s.includes(',') ? null : null);
       return `
-      <div class="sync-line ${isCurrent ? 'active' : ''}" data-i="${i}" style="padding:10px;border:1px solid ${isCurrent?'rgba(10,132,255,.7)':'var(--line)'};border-radius:10px;margin-bottom:8px;background:${isCurrent?'rgba(10,132,255,.08)':'rgba(255,255,255,.02)'};">
-        <div class="row spread" style="align-items:flex-start;">
-          <div style="flex:1;min-width:0;">
-            <div class="row spread" style="margin-bottom:4px;">
-              <div class="row" style="gap:6px;">
-                <div class="small" style="color:${isCurrent?'#9fd0ff':'var(--muted)'};">#${i+1}</div>
-                <span data-playing-tag class="badge" style="display:none;background:rgba(52,199,89,.15);color:#7ee28f;border:1px solid rgba(52,199,89,.35);">กำลังเล่น</span>
-                ${isCurrent ? '<span class="badge" style="background:rgba(10,132,255,.15);color:#9fd0ff;border:1px solid rgba(10,132,255,.35);">เลือกไว้เพื่อจับเวลา</span>' : ''}
+      <div class="sync-line ${isCurrent ? 'is-selected' : ''}" data-i="${i}">
+        <div class="sync-line-top">
+          <div class="sync-line-main">
+            <div class="row spread" style="margin-bottom:6px;">
+              <div class="line-meta">
+                <div class="line-no">#${i + 1}</div>
+                <span data-playing-tag class="badge playing" style="display:none;">กำลังเล่น</span>
+                ${isCurrent ? '<span class="badge selected">เลือกไว้เพื่อจับเวลา</span>' : ''}
               </div>
-              <div class="row" style="gap:4px;">
-                <button class="btn" type="button" data-move="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''} title="เลื่อนท่อนขึ้น">↑</button>
-                <button class="btn" type="button" data-move="${i}" data-dir="1" ${i === blocks.length - 1 ? 'disabled' : ''} title="เลื่อนท่อนลง">↓</button>
-                <button class="btn" type="button" data-add-after="${i}" title="เพิ่มท่อนใหม่หลังท่อนนี้">+ หลัง</button>
-                <button class="btn danger" type="button" data-del-block="${i}" title="ลบท่อนนี้">ลบ</button>
+              <div class="line-tools">
+                <button class="btn sm" type="button" data-move="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''} title="เลื่อนท่อนขึ้น">↑</button>
+                <button class="btn sm" type="button" data-move="${i}" data-dir="1" ${i === blocks.length - 1 ? 'disabled' : ''} title="เลื่อนท่อนลง">↓</button>
+                <button class="btn sm" type="button" data-add-after="${i}" title="เพิ่มท่อนใหม่หลังท่อนนี้">+ หลัง</button>
+                <button class="btn sm danger" type="button" data-del-block="${i}" title="ลบท่อนนี้">ลบ</button>
               </div>
             </div>
-            <label class="small" style="margin:0 0 4px;">เนื้อเพลงท่อนนี้ (แก้ไขได้)</label>
+            <label class="field-label" style="margin-top:0;">เนื้อเพลงท่อนนี้ (แก้ไขได้)</label>
             <textarea data-lyrics="${i}" rows="3" style="width:100%;resize:vertical;">${escapeHtml(block)}</textarea>
-            <div class="small" data-preview="${i}" style="margin-top:4px;color:var(--muted);">บรรทัดแรก: ${escapeHtml(lineLabel(i))}</div>
+            <div class="line-preview" data-preview="${i}">บรรทัดแรก: ${escapeHtml(lineLabel(i))}</div>
           </div>
-          <div style="width:290px;max-width:100%;">
-            <label class="small" style="margin:0 0 4px;">เวลาเริ่ม (วินาที)</label>
+          <div class="sync-line-side">
+            <label class="field-label">เวลาเริ่ม (วินาที)</label>
             <input type="number" step="0.1" min="0" data-time="${i}" value="${t == null ? '' : Number(t).toFixed(1)}" placeholder="ยังไม่ซิงค์">
-            <label class="small" style="margin:8px 0 4px;">นักร้อง (ท่อนนี้)</label>
+            <label class="field-label">นักร้อง (ท่อนนี้)</label>
             <div class="row" style="gap:6px;">
               <input type="text" data-singer="${i}" value="${escapeHtml(s)}" placeholder="เช่น Miku" list="singerNamesDatalist" style="flex:1;">
               <span title="สี" style="width:18px;height:18px;border-radius:50%;background:${escapeHtml(color || '#555')};display:inline-block;border:1px solid var(--line);"></span>
             </div>
-            <label class="row small" style="margin:8px 0 4px;align-items:center;gap:6px;">
-              <input type="checkbox" data-overlap-enabled="${i}" ${oe == null ? '' : 'checked'} style="width:auto;">
+            <label class="inline-check">
+              <input type="checkbox" data-overlap-enabled="${i}" ${oe == null ? '' : 'checked'}>
               ท่อนนี้ร้องเยื้องกับท่อนถัดไป
             </label>
             <div class="row" style="gap:6px;">
               <input type="number" step="0.1" min="0" data-overlap="${i}" value="${oe == null ? '' : Number(oe).toFixed(1)}" ${oe == null ? 'disabled' : ''} placeholder="เวลาจบ (วินาที)">
-              <button class="btn" type="button" data-overlap-now="${i}" ${oe == null ? 'disabled' : ''}>ใช้เวลาปัจจุบัน</button>
+              <button class="btn sm" type="button" data-overlap-now="${i}" ${oe == null ? 'disabled' : ''}>ใช้เวลาปัจจุบัน</button>
             </div>
-            <div class="small" data-overlap-hint="${i}" style="margin-top:2px;color:var(--muted);"></div>
+            <div class="small" data-overlap-hint="${i}" style="margin-top:4px;color:var(--muted);"></div>
           </div>
         </div>
       </div>`;
@@ -463,6 +439,21 @@ export async function renderSyncEditor(main, { songId }) {
     if (el) el.scrollIntoView({ block: 'nearest' });
   }
 
+  function setDirty(v) {
+    dirty = v;
+    const el = main.querySelector('#dirtyState');
+    if (el) {
+      el.textContent = v ? 'มีการแก้ไขยังไม่บันทึก' : 'บันทึกแล้ว';
+      el.className = 'state ' + (v ? 'warn' : 'ok');
+    }
+  }
+  function status(msg, cls='') {
+    const el = main.querySelector('#saveStatus');
+    if (!el) return;
+    el.className = 'small' + (cls ? ' status ' + cls : '');
+    el.textContent = msg || '';
+  }
+
   function markDirtyAndSchedule() {
     setDirty(true);
     clearTimeout(autosaveTimer);
@@ -533,7 +524,7 @@ export async function renderSyncEditor(main, { songId }) {
     main.querySelectorAll('.sync-line').forEach(el => {
       const i = Number(el.dataset.i);
       const isP = i === idx;
-      el.style.boxShadow = isP ? 'inset 4px 0 0 #34c759' : '';
+      el.classList.toggle('is-playing', isP);
       const tag = el.querySelector('[data-playing-tag]');
       if (tag) tag.style.display = isP ? 'inline-flex' : 'none';
     });
