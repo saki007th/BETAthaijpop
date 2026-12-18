@@ -1,4 +1,4 @@
-﻿import { getSong, updateSong } from "../../services/songs.js";
+import { getSong, updateSong } from "../../services/songs.js";
 import { db, doc, getDoc, escapeHtml, youtubeId } from "../../services/common.js";
 import { parseLyrics } from "../../../shared/lyrics.js";
 
@@ -21,7 +21,7 @@ function normalizeSyncArrays(blockCount, timestamps, singers, overlapEnds) {
   const sg = ensureLen(singers, blockCount, "").map(v => (v == null ? "" : String(v)));
   const oe = ensureLen(overlapEnds, blockCount, null).map(v => (typeof v === 'number' && Number.isFinite(v) ? v : null));
   // validate overlap end > start
-  for (let i=0;i<blockCount;i++) {
+  for (let i = 0; i < blockCount; i++) {
     if (oe[i] != null && ts[i] != null && oe[i] <= ts[i]) oe[i] = null;
   }
   return { timestamps: ts, singers: sg, overlapEnds: oe };
@@ -31,7 +31,7 @@ function stripUndefinedDeep(value) {
   if (Array.isArray(value)) return value.map(stripUndefinedDeep);
   if (value && typeof value === 'object') {
     const out = {};
-    for (const [k,v] of Object.entries(value)) {
+    for (const [k, v] of Object.entries(value)) {
       if (v === undefined) continue;
       out[k] = stripUndefinedDeep(v);
     }
@@ -42,12 +42,12 @@ function stripUndefinedDeep(value) {
 
 async function loadSingerColors() {
   try {
-    const snap = await getDoc(doc(db, 'settings', 'singerColors'));
-    return snap.exists() ? (snap.data() || {}) : {};
+    const snap = await getDoc(doc(db, "settings", "singerColors"));
+    if (snap.exists()) return snap.data() || {};
   } catch (e) {
-    console.warn('loadSingerColors failed', e);
-    return {};
+    console.warn("loadSingerColors failed", e);
   }
+  return {};
 }
 
 function loadYouTubeApi() {
@@ -55,7 +55,7 @@ function loadYouTubeApi() {
   if (window.__ytApiPromise) return window.__ytApiPromise;
   window.__ytApiPromise = new Promise((resolve) => {
     const prev = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = function() {
+    window.onYouTubeIframeAPIReady = () => {
       if (typeof prev === 'function') try { prev(); } catch {}
       resolve();
     };
@@ -69,7 +69,52 @@ function loadYouTubeApi() {
 export async function renderSyncEditor(main, { songId }) {
   let song = await getSong(songId);
   if (!song) {
-    main.innerHTML = `
+    main.innerHTML = `<div class="card"><div class="status err">ไม่พบเพลง</div><a class="btn" href="#/songs">กลับ</a></div>`;
+    return;
+  }
+  const singerColors = await loadSingerColors();
+
+  let coverIndex = -1; // -1 = original
+  let blocks = parseLyrics(song.lyrics || '');
+  let currentIndex = -1;
+  let activeTarget = getTarget(song, coverIndex);
+  let sync = normalizeSyncArrays(blocks.length, activeTarget.timestamps, activeTarget.singers, activeTarget.overlapEnds);
+  let dirty = false;
+  let autosaveTimer = null;
+  let player = null;
+  let playerReady = false;
+  let pendingVideoId = null;
+  let destroyed = false;
+  let currentTimeSec = 0;
+  let playing = false;
+  let tickTimer = null;
+
+  function getTarget(s, idx) {
+    if (idx >= 0 && s.covers && s.covers[idx]) return s.covers[idx];
+    return s;
+  }
+  function getAudioPath(s, idx) {
+    if (idx >= 0 && s.covers && s.covers[idx] && s.covers[idx].audioPath) return s.covers[idx].audioPath;
+    return s.audioPath;
+  }
+  function setDirty(v) {
+    dirty = v;
+    const el = main.querySelector('#dirtyState');
+    if (el) {
+      el.textContent = v ? 'มีการแก้ไขยังไม่บันทึก' : 'บันทึกแล้ว';
+      el.className = 'state ' + (v ? 'warn' : 'ok');
+    }
+  }
+  function status(msg, cls = '') {
+    const el = main.querySelector('#saveStatus');
+    if (!el) return;
+    el.className = 'small' + (cls ? ' status ' + cls : '');
+    el.textContent = msg || '';
+  }
+  function getOffsetMs() { return parseInt(localStorage.getItem(OFFSET_KEY) || '0', 10) || 0; }
+  function setOffsetMs(ms) { localStorage.setItem(OFFSET_KEY, String(Math.max(0, Math.round(ms)))); const inp = main.querySelector('#offsetMs'); if (inp) inp.value = String(getOffsetMs()); }
+
+  main.innerHTML = `
     <div class="topbar">
       <div>
         <h1>ซิงค์เพลง</h1>
@@ -153,7 +198,7 @@ export async function renderSyncEditor(main, { songId }) {
   function renderVersionOptions() {
     const opts = [`<option value="-1">Original — ${escapeHtml(song.artist || 'ไม่มีศิลปิน')}</option>`];
     (song.covers || []).forEach((c, i) => {
-      opts.push(`<option value="${i}">Cover ${i+1} — ${escapeHtml(c.coverArtist || c.audioPath || 'ไม่ระบุ')}</option>`);
+      opts.push(`<option value="${i}">Cover ${i + 1} — ${escapeHtml(c.coverArtist || c.audioPath || 'ไม่ระบุ')}</option>`);
     });
     versionSelect.innerHTML = opts.join('');
     versionSelect.value = String(coverIndex);
@@ -163,15 +208,15 @@ export async function renderSyncEditor(main, { songId }) {
     const set = new Set();
     Object.keys(singerColors || {}).forEach(n => set.add(n));
     // collect from song
-    (song.singers || []).forEach(s => String(s||'').split(',').forEach(x => { const t=x.trim(); if(t) set.add(t); }));
-    (song.covers||[]).forEach(c => (c.singers||[]).forEach(s => String(s||'').split(',').forEach(x=>{const t=x.trim(); if(t) set.add(t);})));
-    (song.artist||'').split(',').forEach(x => { const t=x.trim(); if(t) set.add(t); });
-    return Array.from(set).filter(Boolean).sort((a,b)=>a.localeCompare(b,'th'));
+    (song.singers || []).forEach(s => String(s || '').split(',').forEach(x => { const t = x.trim(); if (t) set.add(t); }));
+    (song.covers || []).forEach(c => (c.singers || []).forEach(s => String(s || '').split(',').forEach(x => { const t = x.trim(); if (t) set.add(t); })));
+    (song.artist || '').split(',').forEach(x => { const t = x.trim(); if (t) set.add(t); });
+    return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b, 'th'));
   }
 
   function lineLabel(i) {
     const block = blocks[i] ?? '';
-    const lines = String(block).replace(/\r\n/g,'\n').replace(/\r/g,'\n').split('\n').filter(l=>l.trim()!=='');
+    const lines = String(block).replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter(l => l.trim() !== '');
     return lines[0] || (String(block).trim() === '[ดนตรี]' ? '[ดนตรี]' : '(ว่าง)');
   }
 
@@ -196,7 +241,7 @@ export async function renderSyncEditor(main, { songId }) {
 
   function deleteBlock(i) {
     if (blocks.length <= 1) { status('ต้องมีอย่างน้อย 1 ท่อน', 'err'); return; }
-    if (!confirm(`ลบท่อนที่ ${i + 1} (${lineLabel(i)})? เวลาซิงค์ของท่อนนี้จะถูกลบด้วย`)) return;
+    if (!confirm(`ลบท่อนที่ ${i + 1} (${lineLabel(i)})?\nเวลาซิงค์ของท่อนนี้จะถูกลบด้วย`)) return;
     blocks.splice(i, 1);
     sync.timestamps.splice(i, 1);
     sync.singers.splice(i, 1);
@@ -310,7 +355,7 @@ export async function renderSyncEditor(main, { songId }) {
 
     // datalist
     let dl = main.querySelector('#singerNamesDatalist');
-    if (!dl) { dl = document.createElement('datalist'); dl.id='singerNamesDatalist'; main.appendChild(dl); }
+    if (!dl) { dl = document.createElement('datalist'); dl.id = 'singerNamesDatalist'; main.appendChild(dl); }
     dl.innerHTML = singerNames.map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
 
     list.querySelectorAll('[data-i]').forEach(el => {
@@ -412,7 +457,7 @@ export async function renderSyncEditor(main, { songId }) {
     list.querySelectorAll('[data-add-after]').forEach(btn => btn.onclick = () => {
       const text = prompt('ข้อความท่อนใหม่ (เว้นว่างได้):', '');
       if (text === null) return;
-      insertBlock(Number(btn.dataset.addAfter), text.replace(/\r\n/g,'\n').replace(/\r/g,'\n'));
+      insertBlock(Number(btn.dataset.addAfter), text.replace(/\r\n/g, '\n').replace(/\r/g, '\n'));
     });
     blocks.forEach((_, i) => updateOverlapHint(i));
     updateNowPlaying();
@@ -437,21 +482,6 @@ export async function renderSyncEditor(main, { songId }) {
   function scrollCurrentIntoView() {
     const el = main.querySelector(`.sync-line[data-i="${currentIndex}"]`);
     if (el) el.scrollIntoView({ block: 'nearest' });
-  }
-
-  function setDirty(v) {
-    dirty = v;
-    const el = main.querySelector('#dirtyState');
-    if (el) {
-      el.textContent = v ? 'มีการแก้ไขยังไม่บันทึก' : 'บันทึกแล้ว';
-      el.className = 'state ' + (v ? 'warn' : 'ok');
-    }
-  }
-  function status(msg, cls='') {
-    const el = main.querySelector('#saveStatus');
-    if (!el) return;
-    el.className = 'small' + (cls ? ' status ' + cls : '');
-    el.textContent = msg || '';
   }
 
   function markDirtyAndSchedule() {
@@ -546,7 +576,7 @@ export async function renderSyncEditor(main, { songId }) {
     const t = getCurrentTimeSafe();
     if (t == null) { status('ยังอ่านเวลาจาก YouTube ไม่ได้', 'err'); return; }
     currentIndex = next;
-    const adjusted = Math.max(0, t - (getOffsetMs()/1000));
+    const adjusted = Math.max(0, t - (getOffsetMs() / 1000));
     sync.timestamps[currentIndex] = clampTime(adjusted);
     if (sync.overlapEnds[currentIndex] != null && sync.overlapEnds[currentIndex] <= sync.timestamps[currentIndex]) {
       sync.overlapEnds[currentIndex] = null;
@@ -572,7 +602,7 @@ export async function renderSyncEditor(main, { songId }) {
 
   let saveInFlight = false;
   let saveQueued = false;
-  async function doSave(isAuto=false) {
+  async function doSave(isAuto = false) {
     if (destroyed) return;
     if (saveInFlight) { saveQueued = true; return; }
     saveInFlight = true;
@@ -621,7 +651,7 @@ export async function renderSyncEditor(main, { songId }) {
         overlapEnds: payload.overlapEnds ?? song.overlapEnds
       }, { skipHistory: true });
       if (!res.ok) {
-        status('บันทึกไม่สำเร็จ: ' + (res.errors||[]).join(', '), 'err');
+        status('บันทึกไม่สำเร็จ: ' + (res.errors || []).join(', '), 'err');
         return;
       }
       // update local song snapshot
@@ -707,8 +737,8 @@ export async function renderSyncEditor(main, { songId }) {
     const st = player.getPlayerState();
     if (st === 1) player.pauseVideo(); else player.playVideo();
   };
-  main.querySelector('#btnSeekBack').onclick = () => { const t=getCurrentTimeSafe(); if(t!=null && player.seekTo) player.seekTo(Math.max(0,t-2), true); };
-  main.querySelector('#btnSeekFwd').onclick = () => { const t=getCurrentTimeSafe(); if(t!=null && player.seekTo) player.seekTo(t+2, true); };
+  main.querySelector('#btnSeekBack').onclick = () => { const t = getCurrentTimeSafe(); if (t != null && player.seekTo) player.seekTo(Math.max(0, t - 2), true); };
+  main.querySelector('#btnSeekFwd').onclick = () => { const t = getCurrentTimeSafe(); if (t != null && player.seekTo) player.seekTo(t + 2, true); };
   main.querySelector('#btnSave').onclick = () => doSave(false);
   main.querySelector('#btnClearTimes').onclick = () => {
     if (!confirm('ล้างเวลาซิงค์/overlap ของเวอร์ชันนี้ทั้งหมด? (นักร้องจะคงไว้)')) return;
@@ -780,7 +810,7 @@ export async function renderSyncEditor(main, { songId }) {
 
 function startCalibration(setOffsetMs) {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  if (!AudioCtx) { alert('เบราว์เซอร์ไม่รองรับการวัด latency'); return; }
+  if (!AudioCtx) { alert('เบราว์เซอร์นี้ไม่รองรับการวัด latency'); return; }
   const ctx = new AudioCtx();
   const overlay = document.createElement('div');
   overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;';
@@ -814,7 +844,7 @@ function startCalibration(setOffsetMs) {
 
   function schedule() {
     if (samples.length >= 3) return finish();
-    const delay = 0.8 + Math.random()*0.6;
+    const delay = 0.8 + Math.random() * 0.6;
     nextBeepAt = ctx.currentTime + delay;
     beep(nextBeepAt);
     waiting = true;
@@ -825,17 +855,17 @@ function startCalibration(setOffsetMs) {
     if (!waiting) return;
     const now = ctx.currentTime;
     const deltaMs = (now - nextBeepAt) * 1000;
-    if (deltaMs < -100) { msgEl.textContent = 'กดเร็วเกินไป รอรอบถัดไป'; return; }
+    if (deltaMs < -100) { msgEl.textContent = 'กดเร็วเกินไป ลองรอบถัดไป'; return; }
     samples.push(Math.max(0, deltaMs));
     waiting = false;
     countEl.textContent = `${samples.length} / 3`;
-    msgEl.textContent = `จับได้ ${Math.round(deltaMs)} ms`;
+    msgEl.textContent = `รับค่า ${Math.round(deltaMs)} ms`;
     if (samples.length >= 3) finish(); else timer = setTimeout(schedule, 700);
   }
 
   function finish() {
     clearTimeout(timer);
-    const avg = Math.round(samples.reduce((a,b)=>a+b,0)/samples.length);
+    const avg = Math.round(samples.reduce((a, b) => a + b, 0) / samples.length);
     setOffsetMs(avg);
     msgEl.textContent = `ตั้งค่า offset เป็น ${avg} ms แล้ว`;
     setTimeout(cleanup, 900);
@@ -845,7 +875,7 @@ function startCalibration(setOffsetMs) {
     clearTimeout(timer);
     window.removeEventListener('keydown', onKey);
     overlay.remove();
-    ctx.close().catch(()=>{});
+    ctx.close().catch(() => {});
   }
   function onKey(e) { if (e.code === 'Space') { e.preventDefault(); tap(); } if (e.key === 'Escape') cleanup(); }
   overlay.querySelector('#calTap').onclick = tap;
